@@ -1,6 +1,6 @@
 # Download from JetBrains Marketplace
 
-[![Download from JetBrains Marketplace](https://img.shields.io/badge/Download-JetBrains%20Marketplace-brightgreen)](https://plugins.jetbrains.com/plugin/23273-spring-explyt/edit)
+[![Download from JetBrains Marketplace](https://img.shields.io/badge/Download_from-JetBrains_Marketplace-brightgreen?style=for-the-badge)](https://plugins.jetbrains.com/plugin/23273-spring-explyt)
 
 > Use the instructions below if you are having trouble downloading from the marketplace.
 
