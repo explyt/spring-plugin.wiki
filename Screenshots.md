@@ -18,9 +18,9 @@
 
 ![bean](https://github.com/user-attachments/assets/ceb14bdf-1725-478e-8e53-9eee1a376e5b)
 
-# Jpql
+# JPQL
 
-![jpql](https://github.com/user-attachments/assets/c8d2058a-fe3e-458d-a06f-14e463528f8c)
+![JPQL](https://github.com/user-attachments/assets/c8d2058a-fe3e-458d-a06f-14e463528f8c)
 
 # Metadata
 
