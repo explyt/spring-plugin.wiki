@@ -1,6 +1,6 @@
 # OpenAPI
 
-![OpenApi](https://github.com/user-attachments/assets/a2c0d94c-9361-474d-a29b-07c7cb5e5e0c)
+![OpenAPI](https://github.com/user-attachments/assets/a2c0d94c-9361-474d-a29b-07c7cb5e5e0c)
 
 # Endpoints
 
