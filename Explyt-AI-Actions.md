@@ -1,6 +1,4 @@
-1) Liquibase/Flyway to JPA Entity  
-<img width="1560" height="613" alt="image" src="https://github.com/user-attachments/assets/601cae73-3af2-4596-a4c0-fb61dbd64c2d" />
-   
+1) Liquibase/Flyway to JPA Entity [link](https://habrastorage.org/r/w1560/getpro/habr/upload_files/f90/13e/8f4/f9013e8f4cb4437bc1f0240c1c8685d6.png)    
 2) Entity to DTO and back
 3) Spring Controller to Open-API and back
 4) Generate Kafka & Security Spring Configurations
