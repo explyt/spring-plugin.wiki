@@ -6,6 +6,9 @@
 6) Property to YAML and back [link](https://habrastorage.org/r/w1560/getpro/habr/upload_files/235/07c/3ac/23507c3acb1d1e8090910aba5a3b416e.png)  
 
 
+https://github.com/user-attachments/assets/6b7b5859-d6f5-4465-be7e-e4744f5ced40   
 
-https://github.com/user-attachments/assets/4aa7cf58-5af7-4cbc-bda6-452c744e76c0  
+
+
+
 
