@@ -4,7 +4,7 @@
 
 # Endpoints
 
-<img width="1792" alt="endpoints" src="https://github.com/user-attachments/assets/dc48e643-250e-4bf8-baeb-3c7579256961">
+<img width="800" alt="endpoints" src="https://github.com/user-attachments/assets/dc48e643-250e-4bf8-baeb-3c7579256961">
 
 # AOP
 
@@ -29,3 +29,8 @@
 # Kotlin
 
 ![kotlin](https://github.com/user-attachments/assets/70165d94-c971-4f68-957d-3555d2f9d4cf)
+
+# Link Explyt Spring Boot Project From RunConfiguration
+
+<img width="639" height="77" alt="image" src="https://github.com/user-attachments/assets/206a86b7-7e85-4756-8d24-a12add4fac96" />
+
