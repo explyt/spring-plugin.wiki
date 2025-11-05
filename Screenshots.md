@@ -4,7 +4,7 @@
 
 # Endpoints
 
-<img width="800" alt="endpoints" src="https://github.com/user-attachments/assets/dc48e643-250e-4bf8-baeb-3c7579256961">
+<img width="800" alt="image" src="https://github.com/user-attachments/assets/48b80d76-258e-4841-a4dc-fd59a9188d11" />
 
 # AOP
 
