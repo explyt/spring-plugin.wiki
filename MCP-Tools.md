@@ -31,8 +31,35 @@ No text search matches the composed path, so the agent falls back to guessing fi
 ### `explyt_get_spring_boot_applications`
 Lists Spring Boot applications in the current workspace, including detected Spring Boot versions and starters. Use it when an agent first enters a multi-module workspace and needs the right application context before calling the other tools.
 
+<details>
+<summary>Example output</summary>
+
+```json
+[
+  {
+    "fullyQualifiedClassName": "com.example.OrdersApplication",
+    "springBootVersion": "3.3.4",
+    "springBootStarters": ["spring-boot-starter-web", "spring-boot-starter-data-jpa"],
+    "moduleName": "orders-service.main",
+    "buildTool": "gradle"
+  }
+]
+```
+</details>
+
 ### `explyt_get_project_beans_by_spring_boot_application`
-Returns the beans for a selected Spring Boot application, with filtering by bean type such as `CONTROLLER`, `REPOSITORY`, `CONFIGURATION`, `COMPONENT`, and more — without searching every source file for stereotypes.
+Returns the beans for a selected Spring Boot application, filtered by a bean type — `CONTROLLER`, `REPOSITORY`, `CONFIGURATION`, `COMPONENT`, `CONFIGURATION_PROPERTIES`, `AUTO_CONFIGURATION`, `ASPECT`, or `MESSAGE_MAPPING` — without searching every source file for stereotypes. Pass the application's fully-qualified class name (from `explyt_get_spring_boot_applications`) and the `beanType`.
+
+<details>
+<summary>Example output (beanType = REPOSITORY)</summary>
+
+```json
+[
+  { "beanName": "orderRepository",     "className": "com.example.repo.OrderRepository",     "moduleName": "orders-service.main" },
+  { "beanName": "orderItemRepository", "className": "com.example.repo.OrderItemRepository", "moduleName": "orders-service.main" }
+]
+```
+</details>
 
 ---
 
@@ -48,27 +75,26 @@ Returns the beans for a selected Spring Boot application, with filtering by bean
 **Matches across all endpoint types:** Spring MVC, WebFlux, JAX-RS, HttpExchange, OpenFeign, OpenAPI, message brokers (Kafka/RabbitMQ listeners), and event listeners.
 
 <details>
-<summary>Example output</summary>
+<summary>Example output (a bare array of matches)</summary>
 
 ```json
-{
-  "endpoints": [
-    {
-      "httpMethod": "GET",
-      "fullPath": "/api/stores/{storeId}/orders/{orderId}/items",
-      "controllerClass": "com.example.api.OrderItemsController",
-      "methodName": "items",
-      "filePath": "src/main/kotlin/.../OrderItemsController.kt",
-      "line": 23,
-      "parameters": [
-        { "name": "storeId", "source": "PATH",  "type": "String",  "required": true },
-        { "name": "orderId", "source": "PATH",  "type": "String",  "required": true },
-        { "name": "page",    "source": "QUERY", "type": "String?", "required": false }
-      ],
-      "returnType": "OrderItemsResponse"
-    }
-  ]
-}
+[
+  {
+    "httpMethods": ["GET"],
+    "fullPath": "/api/stores/{storeId}/orders/{orderId}/items",
+    "controllerClass": "com.example.api.OrderItemsController",
+    "methodName": "items",
+    "filePath": "src/main/kotlin/.../OrderItemsController.kt",
+    "line": 23,
+    "parameters": [
+      { "name": "storeId", "source": "PATH",  "type": "java.lang.String", "required": true },
+      { "name": "orderId", "source": "PATH",  "type": "java.lang.String", "required": true },
+      { "name": "page",    "source": "QUERY", "type": "java.lang.String", "required": false }
+    ],
+    "returnType": "com.example.api.dto.OrderItemsResponse",
+    "endpointType": "Spring MVC"
+  }
+]
 ```
 </details>
 
@@ -77,32 +103,80 @@ Returns the beans for a selected Spring Boot application, with filtering by bean
 ### `explyt_get_spring_http_endpoints`
 Lists **all** HTTP endpoints in the project (or for a given application), optionally filtered by controller class name or endpoint type (`SPRING_MVC`, `SPRING_WEBFLUX`, `SPRING_JAX_RS`, …). Best for "give me the whole API surface."
 
-**Returns** `endpoints` (a per-endpoint summary: HTTP method, full path, controller, method name, return type, file location, endpoint type), `totalCount` (how many matched the filters), and `truncated` (`true` when matches exceed the result cap, so the list is incomplete — narrow it with the filters).
+**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, return type, file location, endpoint type), `totalCount` (how many matched the filters), and `truncated` (`true` when matches exceed the result cap, so the list is incomplete — narrow it with the filters).
+
+<details>
+<summary>Example output</summary>
+
+```json
+{
+  "totalCount": 2,
+  "truncated": false,
+  "endpoints": [
+    {
+      "httpMethods": ["GET"],
+      "fullPath": "/api/stores/{storeId}/orders/{orderId}/items",
+      "controllerClass": "com.example.api.OrderItemsController",
+      "methodName": "items",
+      "filePath": "src/main/kotlin/.../OrderItemsController.kt",
+      "line": 23,
+      "parameters": [
+        { "name": "storeId", "source": "PATH", "type": "java.lang.String", "required": true }
+      ],
+      "returnType": "com.example.api.dto.OrderItemsResponse",
+      "endpointType": "Spring MVC"
+    },
+    {
+      "httpMethods": ["POST"],
+      "fullPath": "/api/stores/{storeId}/orders",
+      "controllerClass": "com.example.api.OrderController",
+      "methodName": "create",
+      "filePath": "src/main/kotlin/.../OrderController.kt",
+      "line": 41,
+      "parameters": [
+        { "name": "storeId", "source": "PATH", "type": "java.lang.String", "required": true },
+        { "name": "body", "source": "BODY", "type": "com.example.api.dto.CreateOrderRequest", "required": true }
+      ],
+      "returnType": "com.example.api.dto.OrderResponse",
+      "endpointType": "Spring MVC"
+    }
+  ]
+}
+```
+</details>
 
 ### `explyt_get_spring_endpoint_contract`
-Returns the **full API contract** for one endpoint — ideal for backend/frontend integration work. Includes every parameter (path variables, query params, request body, headers) with types and required flags, the **response DTO schema recursively expanded up to 3 levels**, the `produces`/`consumes` media types, and the first service method called from the controller.
+Returns the **full API contract** for one endpoint — ideal for backend/frontend integration work. Includes every parameter (path variables, query params, request body, headers) with types and required flags, the **response DTO schema recursively expanded up to 3 levels** (each `DtoSchemaJson` has a `className` and `fields`; nested DTOs hang off each field's `nested`), the `produces`/`consumes` media types, and the first service method called from the controller (`serviceCall`).
 
 <details>
 <summary>Example output (abridged)</summary>
 
 ```json
 {
-  "httpMethod": "POST",
+  "httpMethods": ["POST"],
   "fullPath": "/api/stores/{storeId}/orders",
-  "consumes": ["application/json"],
-  "produces": ["application/json"],
+  "controllerClass": "com.example.api.OrderController",
+  "methodName": "create",
+  "filePath": "src/main/kotlin/.../OrderController.kt",
+  "line": 41,
   "parameters": [
-    { "name": "storeId", "source": "PATH", "type": "String", "required": true },
-    { "name": "body", "source": "BODY", "type": "CreateOrderRequest", "required": true }
+    { "name": "storeId", "source": "PATH", "type": "java.lang.String", "required": true },
+    { "name": "body", "source": "BODY", "type": "com.example.api.dto.CreateOrderRequest", "required": true }
   ],
+  "returnType": "com.example.api.dto.OrderResponse",
   "responseSchema": {
-    "type": "OrderResponse",
+    "className": "com.example.api.dto.OrderResponse",
     "fields": [
-      { "name": "id", "type": "Long" },
-      { "name": "items", "type": "List<OrderItemResponse>" }
+      { "name": "id", "type": "java.lang.Long", "nullable": false, "nested": null },
+      { "name": "items", "type": "java.util.List<com.example.api.dto.OrderItemResponse>", "nullable": false,
+        "nested": { "className": "com.example.api.dto.OrderItemResponse",
+          "fields": [ { "name": "sku", "type": "java.lang.String", "nullable": false, "nested": null } ] } }
     ]
   },
-  "serviceMethod": "OrderService.createOrder"
+  "produces": ["application/json"],
+  "consumes": ["application/json"],
+  "serviceCall": { "target": "com.example.service.OrderService.createOrder", "line": 88 },
+  "endpointType": "Spring MVC"
 }
 ```
 </details>
@@ -132,23 +206,28 @@ Returns the **full API contract** for one endpoint — ideal for backend/fronten
 ```json
 {
   "chain": [
-    { "layer": "CONTROLLER", "class": "OrderItemsController", "method": "items",
-      "line": 23, "callsInto": [{ "target": "service.listItems", "line": 31 }] },
-    { "layer": "SERVICE", "class": "OrderItemsService", "method": "listItems",
-      "annotations": ["@Cacheable(ORDER_ITEMS)"],
-      "callsInto": [{ "target": "repository.fetchItems", "line": 44 }] },
-    { "layer": "REPOSITORY", "class": "OrderItemsRepository", "method": "fetchItems",
+    { "layer": "CONTROLLER", "className": "com.example.api.OrderItemsController", "methodName": "items",
+      "filePath": "src/main/kotlin/.../OrderItemsController.kt", "line": 23,
+      "parameters": ["storeId", "orderId", "page"],
+      "callsInto": [{ "target": "com.example.service.OrderItemsService.listItems", "line": 31 }] },
+    { "layer": "SERVICE", "className": "com.example.service.OrderItemsService", "methodName": "listItems",
+      "filePath": "src/main/kotlin/.../OrderItemsService.kt", "line": 18,
+      "parameters": ["storeId", "orderId", "page"],
+      "callsInto": [{ "target": "com.example.repo.OrderItemsRepository.fetchItems", "line": 44 }] },
+    { "layer": "REPOSITORY", "className": "com.example.repo.OrderItemsRepository", "methodName": "fetchItems",
+      "filePath": "src/main/kotlin/.../OrderItemsRepository.kt", "line": 12,
+      "parameters": ["storeId", "orderId", "page"],
       "callsInto": [{ "target": "this.buildItemsQuery", "line": 60 }] }
   ],
   "testReferences": [
     { "filePath": "src/test/kotlin/.../OrderItemsServiceTest.kt",
-      "referencedMethods": [{ "method": "service.listItems", "lines": [55, 128] }] }
+      "referencedMethods": [{ "method": "listItems", "lines": [55, 128] }] }
   ]
 }
 ```
 </details>
 
-Advanced behavior: follows constructor-injected fields to resolve concrete bean types, surfaces runtime-affecting annotations (`@Cacheable`, `@Transactional`, `@ConditionalOnProperty`), and stops on circular chains.
+Each `chain` node carries `layer`, `className`, `methodName`, `filePath`, `line`, `parameters`, and `callsInto` (each call target with its `line`). The traversal follows constructor-injected fields to resolve concrete bean types and stops on circular chains.
 
 ---
 
@@ -162,23 +241,24 @@ Advanced behavior: follows constructor-injected fields to resolve concrete bean 
 **Per entity it returns:** class name, file path and line, resolved `tableName` (from `@Table`/`@Entity(name=…)` or JPA default naming), `fields` (with `column`, type, `primaryKey` from `@Id`/`@EmbeddedId`, and `nullable`), JPA `relationship`s (`ONE_TO_ONE`, `ONE_TO_MANY`, `MANY_TO_ONE`, `MANY_TO_MANY`) with `joinColumn`/`mappedBy` wiring, and table `indexes` (from `@Table(indexes=[...])` / `@Index`).
 
 <details>
-<summary>Example output (abridged)</summary>
+<summary>Example output (a bare array of entities, abridged)</summary>
 
 ```json
-{
-  "entities": [
-    {
-      "name": "OrderItem", "className": "com.example.domain.OrderItem",
-      "tableName": "order_items",
-      "fields": [
-        { "name": "id", "type": "Long", "column": "id", "primaryKey": true },
-        { "name": "sku", "type": "String", "column": "sku", "nullable": false },
-        { "name": "order", "type": "Order", "relationship": "MANY_TO_ONE", "joinColumn": "order_id" }
-      ],
-      "indexes": [{ "name": "idx_order_id", "columns": ["order_id"] }]
-    }
-  ]
-}
+[
+  {
+    "name": "OrderItem",
+    "className": "com.example.domain.OrderItem",
+    "filePath": "src/main/kotlin/.../OrderItem.kt",
+    "line": 12,
+    "tableName": "order_items",
+    "fields": [
+      { "name": "id",    "type": "java.lang.Long",   "column": "id",      "primaryKey": true,  "nullable": false, "relationship": null,         "joinColumn": null,       "mappedBy": null },
+      { "name": "sku",   "type": "java.lang.String", "column": "sku",     "primaryKey": false, "nullable": false, "relationship": null,         "joinColumn": null,       "mappedBy": null },
+      { "name": "order", "type": "com.example.domain.Order", "column": null, "primaryKey": false, "nullable": true, "relationship": "MANY_TO_ONE", "joinColumn": "order_id", "mappedBy": null }
+    ],
+    "indexes": [ { "name": "idx_order_id", "columns": ["order_id"], "unique": false } ]
+  }
+]
 ```
 </details>
 
