@@ -2,7 +2,7 @@
 
 AI-augmented Spring actions that automate routine work inside the IDE — generating entities from a schema, DTOs from entities, OpenAPI from controllers, `.http` files from curl, and more. The AI proposes the result in the assistant chat (and may ask clarifying questions), so you stay in control.
 
-> **Requirements.** Both plugins must be installed: **Explyt Spring** + the **Explyt AI** assistant plugin ([JetBrains Marketplace, plugin 27979](https://plugins.jetbrains.com/plugin/27979)). AI integration requires **IntelliJ Platform 2025.1+**. Works with OpenAI-compatible providers or local models — result quality depends on the model.
+> **Requirements.** Both plugins must be installed: **Explyt Spring** + the **Explyt AI** assistant plugin — get it from [explyt.ai](https://explyt.ai/download?utm_campaign=explytai&utm_source=github_wiki&utm_medium=springexplyt) or the [JetBrains Marketplace (plugin 27979)](https://plugins.jetbrains.com/plugin/27979). AI integration requires **IntelliJ Platform 2025.1+**. Works with OpenAI-compatible providers or local models — result quality depends on the model.
 >
 > Looking for the Spring-aware tools that expose project context to *external* AI agents (via the JetBrains MCP Server)? Those are different — see [MCP Tools](MCP-Tools).
 
