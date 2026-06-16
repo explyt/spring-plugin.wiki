@@ -10,6 +10,7 @@
 - [All features](Features)
 - [Native Context Mode](Native-Context-Mode)
 - [Spring Debugger](Spring-Debugger)
+- [HTTP Client](HTTP-Client)
 - [Spring Web & OpenAPI REST client](Spring-Web-&-OpenApi-rest-client)
 - [`.http` / `.rest` files (RFC 7230)](Rest-Client-RFC-7230)
 - [Code Generations](Code-Generations)
