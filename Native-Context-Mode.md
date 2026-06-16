@@ -2,6 +2,11 @@
 
 Native context mode is what sets Explyt Spring apart. Instead of analyzing source code only, the plugin runs a **lightweight version of your application** and uses a **javaagent + declarative bytecode patching** to hook into Spring's startup and extract bean metadata early — without fully starting the app.
 
+<!-- ASSET-TODO [P1] Native Context Mode hero GIF (same asset as the README hero)
+     Capture: Load Beans -> bean tree fills -> click a @Conditional/profile bean -> jump to its declaration
+     Format: looping GIF ~15-25s | Theme: Darcula | Asset: reuse images/hero-native-context.gif or drag-drop->user-attachments
+     Alt: "Explyt Spring loading real Spring beans via Native Context Mode" -->
+
 ## Why it matters
 
 Static analysis breaks down on real-world Spring applications. Native context mode gives you the **actual** bean model, so the plugin understands:
@@ -35,6 +40,11 @@ Build/run configuration is patched automatically for the load and reverted after
 | Availability | Immediately on project open | After a compile + lightweight load (**Load Beans**) |
 | Accuracy | Good for quick feedback; Quarkus | Highest — conditional, profile, factory, library beans |
 | Best for | Fast iteration, Quarkus projects | Authoritative autowiring checks, bean navigation, tool-window data |
+
+<!-- ASSET-TODO [P2] Static analysis vs Native mode — side-by-side proof
+     Capture: a conditional/factory bean shown as a false "no bean" warning under static analysis -> after Load Beans the warning clears and autowiring resolves
+     Format: split PNG or short MP4 | Theme: Darcula | Asset: drag-drop->user-attachments (reuse README images/static-vs-native.png if made)
+     Caption: "Left: static-analysis false warning. Right: resolved after Native Context Mode." -->
 
 **Tips for large projects**
 

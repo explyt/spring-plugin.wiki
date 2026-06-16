@@ -70,6 +70,13 @@ The gutter AI icon shows different actions depending on the class annotation:
 | `@Controller` / `@RestController` | Convert Spring Controller to OpenAPI File |
 | `@Entity` (JPA) | Convert Entity to DTO · Convert Entity to Db Script |
 
+<!-- ASSET-TODO [P2] Gutter AI icon — screenshot
+     Capture: the AI-assistant gutter icon on a @SpringBootApplication (or @Entity) class with its action menu expanded
+     Format: PNG | Theme: Darcula | Asset: drag-drop->user-attachments. Alt: "Explyt AI Actions gutter icon menu on a Spring class" -->
+<!-- ASSET-TODO [P2] Generate Security Config — the auth-type prompt (the selling moment)
+     Capture: after invoking Generate Security Config, the assistant asking which authentication (Basic/DAO/JWT/OAuth2/LDAP)
+     Format: PNG or short MP4 | Theme: Darcula | Asset: drag-drop->user-attachments. Alt: "Explyt AI asking which Spring Security authentication type to generate" -->
+
 ## Demo
 
 https://github.com/user-attachments/assets/6b7b5859-d6f5-4465-be7e-e4744f5ced40

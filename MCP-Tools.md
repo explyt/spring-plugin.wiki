@@ -24,6 +24,12 @@ No text search matches the composed path, so the agent falls back to guessing fi
 
 > The example I/O below is **representative** (a neutral `orders` domain) — exact fields may evolve. Tool behavior is implemented in [`SpringMcpProvider.kt`](https://github.com/explyt/spring-plugin/blob/main/modules/spring-ai/src/main/kotlin/com/explyt/spring/ai/mcp/SpringMcpProvider.kt).
 
+<!-- ASSET-TODO [P1] MCP tools in action (this page has NO visual yet; AI/MCP is the #2 GitHub landing page)
+     Capture: an AI agent (e.g. JetBrains AI chat) calling explyt_find_spring_endpoint with a URL and jumping to the handler,
+     OR explyt_trace_spring_call_chain showing the Controller->Service->Repository chain
+     Format: MP4 ~30s | Theme: Darcula | Asset: drag-drop the MP4 into a GitHub issue/PR, paste the user-attachments URL here
+     Caption: "An AI agent querying Spring context through Explyt MCP tools" -->
+
 ---
 
 ## Discovery

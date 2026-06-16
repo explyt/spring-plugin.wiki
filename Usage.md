@@ -15,8 +15,16 @@ Open the **Explyt Spring** tool window (right sidebar). Link a Spring Boot run c
 
 - **Bean Analyzer** — click the toolbar action to open the Dependency Analyzer view for the current context and navigate between related beans.
 
+<!-- ASSET-TODO [P2] Beans in Search Everywhere — short GIF (reuse the Features asset if already shot)
+     Capture: Shift Shift -> Beans tab -> type a bean name -> navigate to its declaration
+     Format: GIF ~8-12s | Theme: Darcula | Asset: drag-drop->user-attachments. Alt: "Beans tab in Search Everywhere" -->
+
 ### Explyt Endpoints
 Open **Explyt Endpoints** to browse and navigate Spring MVC/WebFlux endpoints, router functions, JAX-RS endpoints, and message-broker listeners (Kafka/RabbitMQ). Filter and jump straight to handler code.
+
+<!-- ASSET-TODO [P2] Endpoints tool window — static screenshot (reuse the Features asset if already shot)
+     Capture: Explyt Endpoints panel with MVC routes + a Kafka/Rabbit listener; filter box visible
+     Format: PNG | Theme: Darcula | Asset: drag-drop->user-attachments. Alt: "Explyt Endpoints tool window" -->
 
 ## Built-in HTTP client
 

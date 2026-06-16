@@ -31,6 +31,15 @@ The complete Explyt Spring feature list. For the headline summary, see the [READ
 
 Walkthroughs and demos: [Usage](Usage) · [Videos](Videos).
 
+<!-- ASSET-TODO [P2] Endpoints tool window — static screenshot
+     Capture: the Explyt Endpoints panel with MVC routes + a Kafka/Rabbit listener visible; filter box in view
+     Format: PNG | Theme: Darcula | Asset: drag-drop->user-attachments
+     Alt: "Explyt Endpoints tool window listing web and message-broker endpoints" -->
+<!-- ASSET-TODO [P2] Beans in Search Everywhere — short GIF
+     Capture: press Shift Shift -> Beans tab -> type a bean name -> navigate to its declaration
+     Format: GIF ~8-12s | Theme: Darcula | Asset: drag-drop->user-attachments
+     Alt: "Navigating to a Spring bean via the Beans tab in Search Everywhere" -->
+
 ## Bean detection & context analysis
 
 - Detects beans via annotations, factory methods, and conditional logic (`@Conditional`, profiles, complex scans).

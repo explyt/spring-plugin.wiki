@@ -18,6 +18,13 @@ A dedicated Spring debug experience for IntelliJ IDEA Community. Explyt attaches
 - Inactive beans are visually indicated to highlight context membership.
 - Legacy debug mode supports IntelliJ IDEA 2024.1 / 2024.2 (builds 241 / 242).
 
+<!-- ASSET-TODO [P3] Debugger tree — Spring Context + Active Transaction nodes (screenshot)
+     Capture: a debug session paused at a breakpoint showing the Explyt "Spring Context" and "Active Transaction" nodes in the Variables tree
+     Format: PNG | Theme: Darcula | Asset: drag-drop->user-attachments. Alt: "Spring Context and Active Transaction nodes in the debugger tree" -->
+<!-- ASSET-TODO [P3] Runtime property value Code Vision (screenshot)
+     Capture: an .yml/.properties file during an Explyt debug session showing the actual runtime value inlay + the PropertySource hint
+     Format: PNG | Theme: Darcula | Asset: drag-drop->user-attachments. Alt: "Runtime property value shown as Code Vision during debug" -->
+
 ## Demo
 
 https://github.com/user-attachments/assets/32b55ef0-2a0b-4761-9da4-e6c1a0d85e44
