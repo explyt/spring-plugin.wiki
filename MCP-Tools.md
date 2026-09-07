@@ -107,9 +107,18 @@ Returns the beans for a selected Spring Boot application, filtered by a bean typ
 **Cost:** ~3–5 exploratory calls today → **1 call**.
 
 ### `explyt_get_spring_http_endpoints`
-Lists **all** HTTP endpoints in the project (or for a given application), optionally filtered by controller class name or endpoint type (`SPRING_MVC`, `SPRING_WEBFLUX`, `SPRING_JAX_RS`, …). Best for "give me the whole API surface."
+Lists **all** HTTP endpoints in the project (or for a given application). Best for "give me the whole API surface."
 
-**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, return type, file location, endpoint type), `totalCount` (how many matched the filters), and `truncated` (`true` when matches exceed the result cap, so the list is incomplete — narrow it with the filters).
+| Argument | Purpose |
+|---|---|
+| `controllerFilter` | Substring match on the controller class name. |
+| `endpointType` | One of `SPRING_MVC`, `SPRING_WEBFLUX`, `SPRING_JAX_RS`, `SPRING_HTTP_EXCHANGE`, `SPRING_OPEN_FEIGN`, `SPRING_BOOT`, `OPENAPI`. |
+| `offset` / `limit` | Page through a large project. |
+| `compact` | Omit `parameters` and `returnType` from every entry. |
+
+**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, return type, file location, endpoint type), `totalCount` (how many matched the filters), `offset` (the index this page starts at), and `truncated` (`true` when more matches remain after this page). When `truncated` is `true`, either narrow the result with the filters or request the next page with `offset` + the number of endpoints returned.
+
+> **Reach for `compact` on the first call.** The `parameters` arrays are the bulk of the payload — on a 136-endpoint project the full form is roughly 120 KB of single-line JSON, which a line-based reader cannot chunk — and the filters cannot help you before you know which controllers exist. `compact` omits `parameters` and `returnType` (**absent**, not empty, so a projection is never mistaken for an endpoint that takes no parameters) and skips computing them, so it is faster as well as smaller. Then call `explyt_get_spring_endpoint_contract` on the handful of endpoints you actually care about.
 
 <details>
 <summary>Example output</summary>
@@ -151,8 +160,54 @@ Lists **all** HTTP endpoints in the project (or for a given application), option
 ```
 </details>
 
+<details>
+<summary>Example output with <code>compact: true</code></summary>
+
+```json
+{
+  "totalCount": 2,
+  "offset": 0,
+  "truncated": false,
+  "endpoints": [
+    {
+      "httpMethods": ["GET"],
+      "fullPath": "/api/stores/{storeId}/orders/{orderId}/items",
+      "controllerClass": "com.example.api.OrderItemsController",
+      "methodName": "items",
+      "filePath": "src/main/kotlin/.../OrderItemsController.kt",
+      "line": 23,
+      "endpointType": "Spring MVC"
+    },
+    {
+      "httpMethods": ["POST"],
+      "fullPath": "/api/stores/{storeId}/orders",
+      "controllerClass": "com.example.api.OrderController",
+      "methodName": "create",
+      "filePath": "src/main/kotlin/.../OrderController.kt",
+      "line": 41,
+      "endpointType": "Spring MVC"
+    }
+  ]
+}
+```
+</details>
+
 ### `explyt_get_spring_endpoint_contract`
-Returns the **full API contract** for one endpoint — ideal for backend/frontend integration work. Includes every parameter (path variables, query params, request body, headers) with types and required flags, the **response DTO schema recursively expanded up to 3 levels** (each `DtoSchemaJson` has a `className` and `fields`; nested DTOs hang off each field's `nested`), the `produces`/`consumes` media types, and the first service method called from the controller (`serviceCall`).
+Returns the **full API contract** for one endpoint — ideal for backend/frontend integration work. Includes **every declared handler parameter** with its type, the **response DTO schema recursively expanded up to 3 levels** (each `DtoSchemaJson` has a `className` and `fields`; nested DTOs hang off each field's `nested`), the `produces`/`consumes` media types, and the first service method called from the controller (`serviceCall`).
+
+Each parameter carries a `source` saying what binds it:
+
+| `source` | Bound by | `name` and `required` |
+|---|---|---|
+| `PATH`, `QUERY`, `BODY`, `HEADER`, `COOKIE`, `MODEL` | The matching Spring annotation. | `name` is the **wire** name, not the Java one — `@CookieValue("sid") String sessionId` is reported as `sid`. `required` is what the annotation declares. |
+| `FRAMEWORK` | The container — `WebRequest`, `Principal`, `Locale`, `Errors`, servlet types, … | `required` is `null`. |
+| `UNKNOWN` | Something the tool cannot identify, usually a project-local `HandlerMethodArgumentResolver`. | `required` is `null`. |
+
+> **`UNKNOWN` does not mean "ignore this".** It means the parameter exists and its wire format has to be read from the source. This matters for auditing: a parameter that is simply *missing* from a contract is indistinguishable from one that was never declared, and those have opposite meanings when the parameter is the one carrying authorization. Every declared parameter is now listed, so absence is real absence.
+>
+> `Pageable`, `Sort` and `HttpEntity` are reported as `UNKNOWN` rather than `FRAMEWORK` on purpose: Spring resolves them, but they carry a client-visible wire format (`?page=&size=&sort=`, the request body), and calling them framework-supplied would suggest there is nothing to send.
+
+`required` is `null` wherever nothing declares it, rather than defaulting to a plausible-looking `true` or `false`.
 
 <details>
 <summary>Example output (abridged)</summary>
@@ -167,7 +222,9 @@ Returns the **full API contract** for one endpoint — ideal for backend/fronten
   "line": 41,
   "parameters": [
     { "name": "storeId", "source": "PATH", "type": "java.lang.String", "required": true },
-    { "name": "body", "source": "BODY", "type": "com.example.api.dto.CreateOrderRequest", "required": true }
+    { "name": "body", "source": "BODY", "type": "com.example.api.dto.CreateOrderRequest", "required": true },
+    { "name": "currentUser", "source": "UNKNOWN", "type": "com.example.api.CurrentUser", "required": null },
+    { "name": "locale", "source": "FRAMEWORK", "type": "java.util.Locale", "required": null }
   ],
   "returnType": "com.example.api.dto.OrderResponse",
   "responseSchema": {
