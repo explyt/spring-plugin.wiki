@@ -74,7 +74,11 @@ Returns the beans for a selected Spring Boot application, filtered by a bean typ
 ### `explyt_find_spring_endpoint`
 **Turn a URL into the exact handler method.** This is the most common entry point for backend work: almost every full-stack task starts from a URL (a browser, frontend code, a bug report).
 
+**When to call it.** When a task starts from a URL — and **right after adding or changing a mapping**, to confirm that the composed path and the bound parameters registered as intended. The second moment is the one agents miss: while writing a route they do not think of themselves as *finding* one, yet a class-level prefix can silently give the new method a different URL than the one written on it.
+
 **Problem it solves.** A plain search for `orders/{orderId}/items` returns **0 results** when the path is composed from a class-level `@RequestMapping` plus a method-level `@GetMapping`. The agent then burns several calls guessing controller file names and reading them.
+
+**An empty result** means no such route exists yet. Call `explyt_get_spring_http_endpoints` with `controllerFilter` to see what the target controller already has.
 
 **Input:** an optional HTTP `method`, a `urlPattern`, and the project path. Matching is forgiving — it matches against the **composed** path, supports substring/fuzzy matching, and ignores path-variable names (`{orderId}` matches `{id}` matches any segment).
 
@@ -107,7 +111,9 @@ Returns the beans for a selected Spring Boot application, filtered by a bean typ
 **Cost:** ~3–5 exploratory calls today → **1 call**.
 
 ### `explyt_get_spring_http_endpoints`
-Lists **all** HTTP endpoints in the project (or for a given application). Best for "give me the whole API surface."
+Lists the HTTP endpoints of **one controller** (`controllerFilter`) or of the whole project.
+
+**When to call it.** Before extending an existing controller: the listing shows its class-level prefix, its sibling routes and the parameter conventions a new route has to match — and a literal route that would compete with a `{template}` sibling for the same URL. With `compact=true`, for a first inventory of an API surface you do not know yet.
 
 | Argument | Purpose |
 |---|---|
@@ -338,6 +344,33 @@ For a full-stack change they form a pipeline — **route → logic → data mode
 3. `explyt_get_spring_data_entities` — reveal the entities/tables the repository operates on.
 
 `explyt_get_spring_http_endpoints` and `explyt_get_spring_endpoint_contract` add the API-surface and per-endpoint contract views on top.
+
+## Telling your agent when to call them
+
+Having the tools connected is not enough: an agent decides whether to call a tool from its description and from your project instructions, and both are read as *lookups*. A category line such as "prefer `explyt_*` for endpoint discovery, bean wiring, entity mapping" is a taxonomy the agent has to map its situation onto, and while it is *writing* a route it does not think of itself as *discovering* one. We watched an agent extend a controller, reason about the composed path and sixteen query parameters by hand, and call `explyt_find_spring_endpoint` only at the very end — where it confirmed everything in one call.
+
+Imperatives bound to a **moment** bind far harder. Paste this into your `CLAUDE.md`, `AGENTS.md`, Cursor rules or the equivalent:
+
+```markdown
+## Spring tools (Explyt MCP)
+
+- Before editing a Spring controller, run `explyt_get_spring_http_endpoints` with `controllerFilter=<ControllerName>`
+  to see its prefix, sibling routes and parameter conventions.
+- After adding or changing a mapping, run `explyt_find_spring_endpoint` on the new path to confirm the composed URL
+  and the bound parameters registered as you assumed. An empty result means the route does not exist.
+- Given a URL from a bug report, a frontend call or a log line, start with `explyt_find_spring_endpoint`, then
+  `explyt_trace_spring_call_chain` on the handler for the logic behind it.
+- Before writing a client, a test or a frontend call against an endpoint, run `explyt_get_spring_endpoint_contract`.
+- Before writing a query, a migration or a DTO, run `explyt_get_spring_data_entities` with `packageFilter`.
+- Before adding a bean, run `explyt_get_project_beans_by_spring_boot_application` for its stereotype to see what
+  already exists; take the application class from `explyt_get_spring_boot_applications`.
+- When briefing a subagent about Spring code, tell it to prefer the `explyt_*` tools. A brief that says
+  "read the files and quote file:line" steers it to grep even when the tools are connected.
+```
+
+The last line is the one most often missing. Tool visibility is not only a description problem: an orchestrator that prescribes grep-and-read in a subagent's brief has already decided for it.
+
+If you ask your agent for a one-line note on which tools it used, ask for the symmetric one — *which `explyt_*` tools it called, or why none fit* — so that skipping a tool costs the same as using one.
 
 ## Implementation
 
