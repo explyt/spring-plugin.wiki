@@ -78,33 +78,76 @@ Returns the beans for a selected Spring Boot application, filtered by a bean typ
 
 **Problem it solves.** A plain search for `orders/{orderId}/items` returns **0 results** when the path is composed from a class-level `@RequestMapping` plus a method-level `@GetMapping`. The agent then burns several calls guessing controller file names and reading them.
 
-**An empty result** means no such route exists yet. Call `explyt_get_spring_http_endpoints` with `controllerFilter` to see what the target controller already has.
-
 **Input:** an optional HTTP `method`, a `urlPattern`, and the project path. Matching is forgiving — it matches against the **composed** path, supports substring/fuzzy matching, and ignores path-variable names (`{orderId}` matches `{id}` matches any segment).
 
 **Matches across all endpoint types:** Spring MVC, WebFlux, JAX-RS, HttpExchange, OpenFeign, OpenAPI, message brokers (Kafka/RabbitMQ listeners), and event listeners.
 
+**Returns** `{ totalCount, truncated, endpoints, sharedPrefix, nearestByPrefix }`.
+
+- `endpoints` is ordered **the way Spring picks a handler** — a literal route before a `{template}` one, fewer wildcards first, a `/**` catch-all last — so when several routes match one URL, the first element is the one that dispatches. This is the answer to "`/orders/export` matches both `/orders/{id}` and `/orders/export`, which one runs?".
+- `truncated` is `true` when more than 50 routes matched and only the first 50 are listed; narrow the pattern.
+- **When `endpoints` is empty**, no such route exists yet, and `nearestByPrefix` lists the existing routes that share the longest leading path with the pattern (in compact form — no `parameters`/`returnType`), with `sharedPrefix` naming that path. That is the controller a new route belongs to and the conventions it has to follow, without a second call. A pattern that shares no leading segment with any route gets an empty `nearestByPrefix` and a `null` `sharedPrefix`.
+
 <details>
-<summary>Example output (a bare array of matches)</summary>
+<summary>Example output</summary>
 
 ```json
-[
-  {
-    "httpMethods": ["GET"],
-    "fullPath": "/api/stores/{storeId}/orders/{orderId}/items",
-    "controllerClass": "com.example.api.OrderItemsController",
-    "methodName": "items",
-    "filePath": "src/main/kotlin/.../OrderItemsController.kt",
-    "line": 23,
-    "parameters": [
-      { "name": "storeId", "source": "PATH",  "type": "java.lang.String", "required": true },
-      { "name": "orderId", "source": "PATH",  "type": "java.lang.String", "required": true },
-      { "name": "page",    "source": "QUERY", "type": "java.lang.String", "required": false }
-    ],
-    "returnType": "com.example.api.dto.OrderItemsResponse",
-    "endpointType": "Spring MVC"
-  }
-]
+{
+  "totalCount": 1,
+  "truncated": false,
+  "endpoints": [
+    {
+      "httpMethods": ["GET"],
+      "fullPath": "/api/stores/{storeId}/orders/{orderId}/items",
+      "controllerClass": "com.example.api.OrderItemsController",
+      "methodName": "items",
+      "filePath": "src/main/kotlin/.../OrderItemsController.kt",
+      "line": 23,
+      "parameters": [
+        { "name": "storeId", "source": "PATH",  "type": "java.lang.String", "required": true },
+        { "name": "orderId", "source": "PATH",  "type": "java.lang.String", "required": true },
+        { "name": "page",    "source": "QUERY", "type": "java.lang.String", "required": false }
+      ],
+      "returnType": "com.example.api.dto.OrderItemsResponse",
+      "endpointType": "Spring MVC"
+    }
+  ],
+  "sharedPrefix": null,
+  "nearestByPrefix": []
+}
+```
+</details>
+
+<details>
+<summary>Example output for a route that does not exist yet (<code>/api/stores/{storeId}/orders/export/preview</code>)</summary>
+
+```json
+{
+  "totalCount": 0,
+  "truncated": false,
+  "endpoints": [],
+  "sharedPrefix": "/api/stores/{storeId}/orders/export",
+  "nearestByPrefix": [
+    {
+      "httpMethods": ["GET"],
+      "fullPath": "/api/stores/{storeId}/orders/export",
+      "controllerClass": "com.example.api.OrderController",
+      "methodName": "export",
+      "filePath": "src/main/kotlin/.../OrderController.kt",
+      "line": 58,
+      "endpointType": "Spring MVC"
+    },
+    {
+      "httpMethods": ["GET"],
+      "fullPath": "/api/stores/{storeId}/orders/{orderId}",
+      "controllerClass": "com.example.api.OrderController",
+      "methodName": "byId",
+      "filePath": "src/main/kotlin/.../OrderController.kt",
+      "line": 49,
+      "endpointType": "Spring MVC"
+    }
+  ]
+}
 ```
 </details>
 
@@ -215,37 +258,47 @@ Each parameter carries a `source` saying what binds it:
 
 `required` is `null` wherever nothing declares it, rather than defaulting to a plausible-looking `true` or `false`.
 
+**Returns** the same `{ totalCount, truncated, endpoints, sharedPrefix, nearestByPrefix }` object as `explyt_find_spring_endpoint`, with a contract in place of each endpoint. If several routes match, the one Spring dispatches to comes first; if none match, `nearestByPrefix` names the routes around the pattern.
+
 <details>
 <summary>Example output (abridged)</summary>
 
 ```json
 {
-  "httpMethods": ["POST"],
-  "fullPath": "/api/stores/{storeId}/orders",
-  "controllerClass": "com.example.api.OrderController",
-  "methodName": "create",
-  "filePath": "src/main/kotlin/.../OrderController.kt",
-  "line": 41,
-  "parameters": [
-    { "name": "storeId", "source": "PATH", "type": "java.lang.String", "required": true },
-    { "name": "body", "source": "BODY", "type": "com.example.api.dto.CreateOrderRequest", "required": true },
-    { "name": "currentUser", "source": "UNKNOWN", "type": "com.example.api.CurrentUser", "required": null },
-    { "name": "locale", "source": "FRAMEWORK", "type": "java.util.Locale", "required": null }
+  "totalCount": 1,
+  "truncated": false,
+  "endpoints": [
+    {
+      "httpMethods": ["POST"],
+      "fullPath": "/api/stores/{storeId}/orders",
+      "controllerClass": "com.example.api.OrderController",
+      "methodName": "create",
+      "filePath": "src/main/kotlin/.../OrderController.kt",
+      "line": 41,
+      "parameters": [
+        { "name": "storeId", "source": "PATH", "type": "java.lang.String", "required": true },
+        { "name": "body", "source": "BODY", "type": "com.example.api.dto.CreateOrderRequest", "required": true },
+        { "name": "currentUser", "source": "UNKNOWN", "type": "com.example.api.CurrentUser", "required": null },
+        { "name": "locale", "source": "FRAMEWORK", "type": "java.util.Locale", "required": null }
+      ],
+      "returnType": "com.example.api.dto.OrderResponse",
+      "responseSchema": {
+        "className": "com.example.api.dto.OrderResponse",
+        "fields": [
+          { "name": "id", "type": "java.lang.Long", "nullable": false, "nested": null },
+          { "name": "items", "type": "java.util.List<com.example.api.dto.OrderItemResponse>", "nullable": false,
+            "nested": { "className": "com.example.api.dto.OrderItemResponse",
+              "fields": [ { "name": "sku", "type": "java.lang.String", "nullable": false, "nested": null } ] } }
+        ]
+      },
+      "produces": ["application/json"],
+      "consumes": ["application/json"],
+      "serviceCall": { "target": "com.example.service.OrderService.createOrder", "line": 88 },
+      "endpointType": "Spring MVC"
+    }
   ],
-  "returnType": "com.example.api.dto.OrderResponse",
-  "responseSchema": {
-    "className": "com.example.api.dto.OrderResponse",
-    "fields": [
-      { "name": "id", "type": "java.lang.Long", "nullable": false, "nested": null },
-      { "name": "items", "type": "java.util.List<com.example.api.dto.OrderItemResponse>", "nullable": false,
-        "nested": { "className": "com.example.api.dto.OrderItemResponse",
-          "fields": [ { "name": "sku", "type": "java.lang.String", "nullable": false, "nested": null } ] } }
-    ]
-  },
-  "produces": ["application/json"],
-  "consumes": ["application/json"],
-  "serviceCall": { "target": "com.example.service.OrderService.createOrder", "line": 88 },
-  "endpointType": "Spring MVC"
+  "sharedPrefix": null,
+  "nearestByPrefix": []
 }
 ```
 </details>
@@ -357,7 +410,8 @@ Imperatives bound to a **moment** bind far harder. Paste this into your `CLAUDE.
 - Before editing a Spring controller, run `explyt_get_spring_http_endpoints` with `controllerFilter=<ControllerName>`
   to see its prefix, sibling routes and parameter conventions.
 - After adding or changing a mapping, run `explyt_find_spring_endpoint` on the new path to confirm the composed URL
-  and the bound parameters registered as you assumed. An empty result means the route does not exist.
+  and the bound parameters registered as you assumed. Empty `endpoints` means the route does not exist;
+  `nearestByPrefix` then shows the controller it belongs to.
 - Given a URL from a bug report, a frontend call or a log line, start with `explyt_find_spring_endpoint`, then
   `explyt_trace_spring_call_chain` on the handler for the logic behind it.
 - Before writing a client, a test or a frontend call against an endpoint, run `explyt_get_spring_endpoint_contract`.
