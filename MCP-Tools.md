@@ -56,6 +56,14 @@ Lists Spring Boot applications in the current workspace, including detected Spri
 ### `explyt_get_project_beans_by_spring_boot_application`
 Returns the beans for a selected Spring Boot application, filtered by a bean type — `CONTROLLER`, `REPOSITORY`, `CONFIGURATION`, `COMPONENT`, `CONFIGURATION_PROPERTIES`, `AUTO_CONFIGURATION`, `ASPECT`, or `MESSAGE_MAPPING` — without searching every source file for stereotypes. Pass the application's fully-qualified class name (from `explyt_get_spring_boot_applications`) and the `beanType`.
 
+**Answers from one chosen model.** Optional `source` (`AUTO`, `STATIC`, `NATIVE_SNAPSHOT`, default `AUTO`) and `contextId` pick that model, the same way `explyt_find_spring_bean` does — so the two tools describe one application rather than two differently-scoped estimates of it. When the choice is ambiguous (several recorded contexts) or the application class matches nothing, the tool **fails with a message naming the choices** instead of returning an empty array that reads as "this application has no beans".
+
+**One row per name.** A bean declared as `@Bean(name = {"systemClock", "utcClock"})` appears as two rows. That is this tool's long-standing enumeration and it is kept deliberately: `explyt_find_spring_bean` counts the same bean as **one identity** with an alias. Enumerating names and counting beans are different questions — do not compare the two counts.
+
+**A `@Bean` whose type comes from a library is listed.** `@Bean Clock systemClock()` used to fall out of this listing because `java.time.Clock` has no module of its own; the declaring factory method now supplies the module. `moduleName` is `""` when the bean genuinely has no project sources (a library or native-only bean) — the row is still returned, never dropped.
+
+The successful response shape is unchanged: a bare array of `{ beanName, className, moduleName }`.
+
 <details>
 <summary>Example output (beanType = REPOSITORY)</summary>
 
@@ -66,6 +74,131 @@ Returns the beans for a selected Spring Boot application, filtered by a bean typ
 ]
 ```
 </details>
+
+### `explyt_find_spring_bean`
+**Ask about one bean, or about one injection point — inside a chosen application model.** The listing above answers "what exists, by stereotype"; this tool answers "is there a bean for *this* type or name" and "what would satisfy *this* constructor parameter".
+
+**When to call it.** Before adding a bean of some type, to see whether one already exists and whether it is unique. And **after writing a constructor or a field**, to check what the container has to offer for that parameter — the moment agents skip, because while writing a dependency they do not think of themselves as *looking one up*.
+
+**Problem it solves.** "Will Spring inject this `Clock`?" cannot be answered by grep: the answer depends on the beans of the *selected* application, on `@Primary`/`@Qualifier`, on the declared shape (`List<T>`, `Optional<T>`, `ObjectProvider<T>`), and — for a Kotlin parameter with a default — on whether the parameter has to be satisfied at all. A text search shows the annotations and tells you nothing about what the container resolves.
+
+**Two mutually exclusive modes.**
+
+| Mode | Arguments | Question |
+|---|---|---|
+| `LOOKUP` | `typeFqn` **or** `beanName` | Which beans of this type / under this name exist? |
+| `INJECTION` | `filePath` + `line` (+ `column`) | What would satisfy this injection point? |
+
+Passing both a selector and a file, or neither, is refused as `INVALID_ARGUMENT` before any model is read. `column` only applies to `INJECTION`, and is needed when one line declares several parameters — otherwise the tool answers `INJECTION_POINT_REQUIRED` with the candidate positions rather than silently picking the first. A place Spring does not inject into — a plain field, a local variable — is `UNSUPPORTED_INJECTION_POINT`, which is a different statement from "no bean exists".
+
+**The answer is relative to a model, and says which one.** `model.source` is either `STATIC` (`precision: MODULE_ESTIMATE` — the IDE's static model, scoped to the application's module) or `NATIVE_SNAPSHOT` (`precision: SELECTED_SNAPSHOT` — a context recorded by [Native Context Mode](Native-Context-Mode), which can be out of date; `NATIVE_SNAPSHOT_NOT_LIVE` then appears in `model.limitations`). **Neither proves that the application starts or that injection succeeds** — they describe what the IDE knows, not a running container. Nothing is launched or refreshed to answer.
+
+**Outcomes.** Uncertainty outranks counting: if the match could not be computed completely (`matchCompleteness: PARTIAL`), the outcome is `INDETERMINATE` whatever the number of candidates, and `model.limitations` says why.
+
+| Mode / shape | 0 candidates | 1 candidate | Several |
+|---|---|---|---|
+| `LOOKUP` | `NONE` | `SINGLE` | `MULTIPLE` |
+| `INJECTION` `SINGLE`/`OPTIONAL` | `NO_CANDIDATE` | `RESOLVED` | `AMBIGUOUS` |
+| `INJECTION` `COLLECTION` | `CANDIDATE_SET` | `CANDIDATE_SET` | `CANDIDATE_SET` |
+| `INJECTION` `PROVIDER` | `DEFERRED` | `DEFERRED` | `DEFERRED` |
+
+Three answers are easy to confuse and mean different things:
+
+- `NONE` / `NO_CANDIDATE` — **nothing matched in this model.** Not proof that no declaration exists anywhere: a bean excluded by a condition, or one belonging to another application, is simply not in this set.
+- `INDETERMINATE` — **not established.** A subtype that could not be resolved, an unsupported form, an identity a native export did not preserve. The known candidates are still returned; the verdict is withheld rather than guessed.
+- `CANDIDATE_SET` describes what a `List<T>` would receive in this model, and `DEFERRED` says an `ObjectProvider<T>` resolves later — neither is "ambiguous", and neither promises that a later `getObject()` succeeds.
+
+A type search returns **every** compatible bean: `@Primary` does not shorten an inventory. `@Primary`, `@Qualifier` and priority are applied for an injection point, where they are the rule Spring itself uses.
+
+**`required` and `hasDefaultValue` are independent facts**, reported next to the candidates and never derived from them. `null` means *unknown*, not *optional*. This is what makes the Kotlin case answerable: for `clock: Clock = Clock.systemUTC()`, no bean gives `NO_CANDIDATE` with `required: false, hasDefaultValue: true` — a working constructor, not a failure — while one bean gives `RESOLVED`, because a default does not stop Spring from injecting one. `basis` names the evidence behind the pair; the default expression is never evaluated.
+
+**Budget and paging.** The default answer targets **1800 characters** of JSON (`maxChars`, range `512`–`16000`) with `limit: 5` candidates per page (range `1`–`50`). Continue with `offset` plus the `revision` you received as `expectedRevision`; `revision` fingerprints both the model and the normalized query, so changing the selector, the context or `includeDetails` between pages is refused with `RESULT_CHANGED` rather than answered from a mixed set. `limit` and `maxChars` may change freely between pages. If even one candidate cannot fit, you get a small `RESPONSE_TOO_LARGE` naming the `maxChars` that would — values are never truncated and no candidate is silently skipped.
+
+**`includeDetails: true`** adds a `details` object per candidate with the declaration evidence: `aliases`, `qualifiers`, `primary`, `profiles`, `conditions` (annotation FQNs with their constant attributes) and `module`. These are *declarations*, not condition outcomes — `profiles` is not the set of active profiles. A known-absent list stays `[]` and a known `primary: false` stays `false`, while an unknown field is omitted, so "the model did not look" is never rendered as "the declaration says no".
+
+<details>
+<summary>Example output (LOOKUP by name, matched through an alias)</summary>
+
+```json
+{
+  "status": "OK",
+  "mode": "LOOKUP",
+  "model": {
+    "source": "STATIC",
+    "precision": "MODULE_ESTIMATE",
+    "application": "com.example.OrdersApplication",
+    "module": "orders-service.main",
+    "limitations": [
+      "STATIC_CONTEXT_APPROXIMATE"
+    ]
+  },
+  "revision": "3f9c1b2e4d8a7c60",
+  "outcome": "SINGLE",
+  "matchCompleteness": "COMPLETE",
+  "unresolvedCount": 0,
+  "totalCount": 1,
+  "offset": 0,
+  "truncated": false,
+  "nextOffset": null,
+  "candidates": [
+    {
+      "id": "b-7c1a",
+      "name": "systemClock",
+      "type": "java.time.Clock",
+      "kind": "BEAN_METHOD",
+      "matchedName": "utcClock",
+      "declaration": {
+        "filePath": "src/main/java/com/example/config/TimeConfig.java",
+        "line": 18
+      }
+    }
+  ]
+}
+```
+
+`name` is the canonical name and `matchedName` the one you asked by. `kind` is one of `COMPONENT`, `BEAN_METHOD`, `REGISTERED`, `LIBRARY`, `UNKNOWN`. A library declaration carries `sourceUrl` instead of `filePath`; a bean with no declaration at all keeps its row without the `declaration` field.
+</details>
+
+<details>
+<summary>Example output (INJECTION on a Kotlin parameter with a default, no bean in this model)</summary>
+
+```json
+{
+  "status": "OK",
+  "mode": "INJECTION",
+  "model": {
+    "source": "STATIC",
+    "precision": "MODULE_ESTIMATE",
+    "application": "com.example.OrdersApplication",
+    "module": "orders-service.main",
+    "limitations": [
+      "STATIC_CONTEXT_APPROXIMATE"
+    ]
+  },
+  "revision": "a10d4e77b3c2f519",
+  "outcome": "NO_CANDIDATE",
+  "matchCompleteness": "COMPLETE",
+  "unresolvedCount": 0,
+  "injection": {
+    "name": "clock",
+    "type": "java.time.Clock",
+    "shape": "SINGLE",
+    "required": false,
+    "hasDefaultValue": true,
+    "basis": "KOTLIN_DEFAULT_SUPPORTED"
+  },
+  "totalCount": 0,
+  "offset": 0,
+  "truncated": false,
+  "nextOffset": null,
+  "candidates": []
+}
+```
+
+Read the two halves together: there is no bean, **and** the parameter does not need one. The same parameter with one matching bean answers `RESOLVED` — a default does not stop Spring from injecting.
+</details>
+
+> **Not supported.** Reverse lookup — "which injection points consume this bean?" — is not part of this tool, and no answer here promises anything about a running container.
 
 ---
 
@@ -398,6 +531,14 @@ For a full-stack change they form a pipeline — **route → logic → data mode
 
 `explyt_get_spring_http_endpoints` and `explyt_get_spring_endpoint_contract` add the API-surface and per-endpoint contract views on top.
 
+Wiring work runs along the other axis — **application → beans → one bean or one injection point**:
+
+1. `explyt_get_spring_boot_applications` — pick the application; its class name scopes everything below.
+2. `explyt_get_project_beans_by_spring_boot_application` — see what already exists in a stereotype.
+3. `explyt_find_spring_bean` — ask whether a specific type or name is there, or what a constructor parameter would get.
+
+The two chains meet at step 2 of the first one: `explyt_trace_spring_call_chain` follows calls into injected beans, and `explyt_find_spring_bean` explains which bean an injection point resolves to in the first place.
+
 ## Telling your agent when to call them
 
 Having the tools connected is not enough: an agent decides whether to call a tool from its description and from your project instructions, and both are read as *lookups*. A category line such as "prefer `explyt_*` for endpoint discovery, bean wiring, entity mapping" is a taxonomy the agent has to map its situation onto, and while it is *writing* a route it does not think of itself as *discovering* one. We watched an agent extend a controller, reason about the composed path and sixteen query parameters by hand, and call `explyt_find_spring_endpoint` only at the very end — where it confirmed everything in one call.
@@ -418,6 +559,11 @@ Imperatives bound to a **moment** bind far harder. Paste this into your `CLAUDE.
 - Before writing a query, a migration or a DTO, run `explyt_get_spring_data_entities` with `packageFilter`.
 - Before adding a bean, run `explyt_get_project_beans_by_spring_boot_application` for its stereotype to see what
   already exists; take the application class from `explyt_get_spring_boot_applications`.
+- Before adding a bean of some type, and after writing a constructor parameter or an injected field, run
+  `explyt_find_spring_bean` — by `typeFqn`/`beanName`, or by `filePath`+`line` for that injection point. It reports
+  `required` and `hasDefaultValue` separately from the candidates, which is what answers "will this parameter be
+  satisfied?". `NONE` means "not in this model", `INDETERMINATE` means "not established" — neither means the
+  declaration does not exist.
 - When briefing a subagent about Spring code, tell it to prefer the `explyt_*` tools. A brief that says
   "read the files and quote file:line" steers it to grep even when the tools are connected.
 ```
@@ -429,6 +575,7 @@ If you ask your agent for a one-line note on which tools it used, ask for the sy
 ## Implementation
 
 - [Tool implementation and DTOs](https://github.com/explyt/spring-plugin/blob/main/modules/spring-ai/src/main/kotlin/com/explyt/spring/ai/mcp/SpringMcpProvider.kt)
+- [Bean lookup toolset](https://github.com/explyt/spring-plugin/blob/main/modules/spring-ai/src/main/kotlin/com/explyt/spring/ai/mcp/beans/SpringBeanMcpToolset.kt)
 - [Toolset registration](https://github.com/explyt/spring-plugin/blob/main/modules/spring-ai/src/main/resources/META-INF/mcp-server-plugin.xml)
 
 ## Learn more
