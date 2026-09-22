@@ -489,35 +489,92 @@ Each `chain` node carries `layer`, `className`, `methodName`, `filePath`, `line`
 ## Data model
 
 ### `explyt_get_spring_data_entities`
-**Understand the whole domain model in one call.** Lists all JPA `@Entity` classes (detects both `jakarta.persistence` and `javax.persistence`), with an optional `packageFilter` to restrict to a package subtree.
+**Pick an entity from an inventory, then ask for its schema.** Answers in two steps: by default a compact list of the project's JPA `@Entity` classes (`jakarta.persistence` and `javax.persistence` alike) carrying only what you need to choose one, and — with `includeDetails: true` — that entity's columns, relationships and indexes.
 
-**Problem it solves.** Building a mental model of a 20-entity data layer otherwise costs 30+ calls: `search_for_text("@Entity")` returns raw lines, then each file is read to extract the table name, columns, and relationships.
+**When to call it.** Before writing a query, a migration, a DTO or a projection, and before adding a field to an entity.
 
-**Per entity it returns:** class name, file path and line, resolved `tableName` (from `@Table`/`@Entity(name=…)` or JPA default naming), `fields` (with `column`, type, `primaryKey` from `@Id`/`@EmbeddedId`, and `nullable`), JPA `relationship`s (`ONE_TO_ONE`, `ONE_TO_MANY`, `MANY_TO_ONE`, `MANY_TO_MANY`) with `joinColumn`/`mappedBy` wiring, and table `indexes` (from `@Table(indexes=[...])` / `@Index`).
+**Problem it solves.** A column whose name differs from its field, and a relationship's owning side, are exactly what a query written from the Java field names gets wrong. `search_for_text("@Entity")` returns raw lines, and each file then has to be read to recover the table name, the columns and the wiring.
+
+> **Breaking change.** This tool used to answer with a bare array of fully expanded entities. It now answers `{status, revision, totalCount, offset, truncated, nextOffset, entities}`, and a listing record no longer carries `fields`/`indexes` unless you ask. A client that indexed the old top-level array has to read `entities` instead.
+
+**The inventory carries** `name`, `className`, `tableName` (from `@Table`, then `@Entity(name=…)`, then the class name) and the source location as `filePath`/`line` — enough to select an entity without expanding any schema. A listing record has **no** `fields` and **no** `indexes` key at all, so "not requested" can never be read as "this entity has none".
+
+**Details add** `fields` — each with `column`, `type`, `primaryKey` (`@Id`), `nullable`, and, for an association, `relationship` (`ONE_TO_ONE`, `ONE_TO_MANY`, `MANY_TO_ONE`, `MANY_TO_MANY`) with its `joinColumn`/`mappedBy` — and `indexes` from `@Table(indexes = […])`. `nullable` follows `@Column(nullable=…)` when it is declared and otherwise reports whether a `NotNull` annotation is present, so a plain column reads as nullable. `static`, `transient` and `@Transient` fields are left out. An entity that genuinely declares no index keeps `"indexes": []`.
+
+**Arguments.** `projectPath` is optional while a single project is open. `packageFilter` narrows the inventory by package prefix; `className` selects exactly one entity by its exact FQN. Passing **both is refused** as `INVALID_ARGUMENT` — they narrow the same choice, and guessing a winner would be worse. A `className` nothing declares is an **empty answer** with `totalCount: 0`, not an error: the entity may simply not be written yet.
+
+**Budget and paging.** A page holds at most `limit` entities (5 by default, range `1`–`50`) within `maxChars` of compact JSON (1800 by default, range `512`–`16000`). The budget is measured on the **finished document** — metadata, escaping and continuation included — so a page can end before `limit` is reached when the packages are deep and the column names long. When `truncated` is `true`, repeat the call with `offset` = `nextOffset` and `expectedRevision` = `revision`; `revision` fingerprints the PSI state and the normalized query, so editing an entity or changing `packageFilter`/`className`/`includeDetails` between pages is refused with `RESULT_CHANGED` instead of serving a slice of a different result set. `limit` and `maxChars` may change freely between pages. **The old silent 500-entity cutoff is gone** — every entity stays reachable through `offset`.
+
+If a single entity cannot fit the budget, you get `RESPONSE_TOO_LARGE` naming the `maxChars` that would fetch it. Nothing is truncated and no entity, field or index is silently dropped. This is a real case, not a theoretical one: a deep package with twelve long column names expands to roughly 2800 characters, which is why details are requested one entity at a time.
 
 <details>
-<summary>Example output (a bare array of entities, abridged)</summary>
+<summary>Example output (inventory, first page of a larger set)</summary>
 
 ```json
-[
-  {
-    "name": "OrderItem",
-    "className": "com.example.domain.OrderItem",
-    "filePath": "src/main/kotlin/.../OrderItem.kt",
-    "line": 12,
-    "tableName": "order_items",
-    "fields": [
-      { "name": "id",    "type": "java.lang.Long",   "column": "id",      "primaryKey": true,  "nullable": false, "relationship": null,         "joinColumn": null,       "mappedBy": null },
-      { "name": "sku",   "type": "java.lang.String", "column": "sku",     "primaryKey": false, "nullable": false, "relationship": null,         "joinColumn": null,       "mappedBy": null },
-      { "name": "order", "type": "com.example.domain.Order", "column": null, "primaryKey": false, "nullable": true, "relationship": "MANY_TO_ONE", "joinColumn": "order_id", "mappedBy": null }
-    ],
-    "indexes": [ { "name": "idx_order_id", "columns": ["order_id"], "unique": false } ]
-  }
-]
+{
+  "status": "OK",
+  "revision": "9b31c0af57d2e148",
+  "totalCount": 23,
+  "offset": 0,
+  "truncated": true,
+  "nextOffset": 5,
+  "entities": [
+    { "name": "Address", "className": "com.example.domain.Address", "tableName": "addresses",
+      "filePath": "src/main/kotlin/com/example/domain/Address.kt", "line": 14 },
+    { "name": "Customer", "className": "com.example.domain.Customer", "tableName": "customers",
+      "filePath": "src/main/kotlin/com/example/domain/Customer.kt", "line": 19 },
+    { "name": "OrderEntity", "className": "com.example.domain.OrderEntity", "tableName": "orders",
+      "filePath": "src/main/java/com/example/domain/OrderEntity.java", "line": 28 },
+    { "name": "OrderItem", "className": "com.example.domain.OrderItem", "tableName": "order_items",
+      "filePath": "src/main/kotlin/com/example/domain/OrderItem.kt", "line": 12 },
+    { "name": "Shipment", "className": "com.example.domain.Shipment", "tableName": "Shipment",
+      "filePath": "src/main/java/com/example/domain/Shipment.java", "line": 16 }
+  ]
+}
 ```
+
+`Shipment` declares no `@Table`, so its table name falls back to the class name rather than going missing. Continue with `offset: 5` and `expectedRevision: "9b31c0af57d2e148"`.
 </details>
 
-Why it's valuable: column-name mapping bridges Kotlin field names ↔ SQL columns for repository/query work; the relationship graph drives correct JOINs; existing indexes/constraints prevent migration conflicts; and the entity shape is the starting point for DTO design.
+<details>
+<summary>Example output (details for one entity, selected by className)</summary>
+
+```json
+{
+  "status": "OK",
+  "revision": "c4e07a915f6b3d22",
+  "totalCount": 1,
+  "offset": 0,
+  "truncated": false,
+  "nextOffset": null,
+  "entities": [
+    {
+      "name": "OrderEntity",
+      "className": "com.example.domain.OrderEntity",
+      "tableName": "orders",
+      "filePath": "src/main/java/com/example/domain/OrderEntity.java",
+      "line": 28,
+      "fields": [
+        { "name": "id", "type": "java.lang.Long", "column": "id", "primaryKey": true, "nullable": true,
+          "relationship": null, "joinColumn": null, "mappedBy": null },
+        { "name": "reference", "type": "java.lang.String", "column": "reference", "primaryKey": false, "nullable": false,
+          "relationship": null, "joinColumn": null, "mappedBy": null },
+        { "name": "demo", "type": "com.example.domain.DemoEntity", "column": null, "primaryKey": false, "nullable": true,
+          "relationship": "MANY_TO_ONE", "joinColumn": "demo_id", "mappedBy": null }
+      ],
+      "indexes": [
+        { "name": "ix_orders_placed_at", "columns": ["placed_at"], "unique": false },
+        { "name": "ux_orders_reference", "columns": ["reference"], "unique": true }
+      ]
+    }
+  ]
+}
+```
+
+The `demo` field is an association, so it has no `column` of its own: `joinColumn` names the foreign key it owns. `id` reports `nullable: true` because nothing declares otherwise — `@Column(nullable = false)` on `reference` is what makes it `false`.
+</details>
+
+Why it's valuable: the inventory answers "which entities exist and which tables they map to" without paying for every schema in the project, and the details then bridge field names ↔ SQL columns for repository work, expose the owning side that drives correct JOINs, and surface existing indexes before a migration conflicts with one.
 
 ---
 
@@ -527,7 +584,8 @@ For a full-stack change they form a pipeline — **route → logic → data mode
 
 1. `explyt_find_spring_endpoint` — find the controller that handles a URL.
 2. `explyt_trace_spring_call_chain` — trace Controller → Service → Repository (and the tests to update).
-3. `explyt_get_spring_data_entities` — reveal the entities/tables the repository operates on.
+3. `explyt_get_spring_data_entities` — list the entities the repository operates on, then request the
+   columns and relationships of the one you are about to query with `className` + `includeDetails`.
 
 `explyt_get_spring_http_endpoints` and `explyt_get_spring_endpoint_contract` add the API-surface and per-endpoint contract views on top.
 
@@ -556,7 +614,10 @@ Imperatives bound to a **moment** bind far harder. Paste this into your `CLAUDE.
 - Given a URL from a bug report, a frontend call or a log line, start with `explyt_find_spring_endpoint`, then
   `explyt_trace_spring_call_chain` on the handler for the logic behind it.
 - Before writing a client, a test or a frontend call against an endpoint, run `explyt_get_spring_endpoint_contract`.
-- Before writing a query, a migration or a DTO, run `explyt_get_spring_data_entities` with `packageFilter`.
+- Before writing a query, a migration or a DTO, run `explyt_get_spring_data_entities` with `packageFilter` to
+  list the entities, then call it again with `className` and `includeDetails: true` for the one you are
+  touching — the listing deliberately carries no columns, and an absent `fields` key does not mean the
+  entity has none. Continue a truncated page with `offset` = `nextOffset` and `expectedRevision` = `revision`.
 - Before adding a bean, run `explyt_get_project_beans_by_spring_boot_application` for its stereotype to see what
   already exists; take the application class from `explyt_get_spring_boot_applications`.
 - Before adding a bean of some type, and after writing a constructor parameter or an injected field, run
