@@ -74,9 +74,10 @@ See [Native Context Mode](Native-Context-Mode) for how this works.
 
 ## Spring Web enhancements
 
-- **Endpoints tool window** for Spring MVC, WebFlux, router functions, Kotlin `coRouter`, and message brokers (`@KafkaListener`, `@RabbitListener`).
+- **Endpoints tool window** for Spring MVC, WebFlux, router functions, Kotlin `coRouter`, and message brokers (`@KafkaListener`, `@RabbitListener`). Its search accepts a path or a URL pasted from a browser, a log line or a curl: `/api/stores/42/orders` finds `/api/stores/{storeId}/orders`, and the scheme, host, query, the declared base path and — failing that — a leading prefix only the deployment knows are ignored.
+- **Resolved mapping paths** — a property placeholder in a Spring MVC or OpenFeign mapping (`@RequestMapping("${shop.receipts-path:/r}")`) is resolved from the module's configuration, else from its default, for the tool window, Swagger UI, the generated OpenAPI and the MCP tools, and for URL navigation to controllers. JAX-RS `@Path` and `@HttpExchange` paths are shown as written, because Spring does not resolve them either without extra configuration.
 - **Inspections** — duplicate endpoint detection; controller checks (missing `@PathVariable`, unsupported signatures); OpenAPI validation (JSON/YAML, `$ref` navigation, version compatibility).
-- **Completion & navigation** — WebClient/WebTestClient, Router Functions (`RouterFunctions`, `coRouter`), MockMvc multipart handling.
+- **Completion & navigation** — WebClient/WebTestClient, Router Functions (`RouterFunctions`, `coRouter`), MockMvc multipart handling. A URL string in a MockMvc, WebClient or WebTestClient call navigates to its handler when it is relative, absolute against this machine (`http://localhost:8080/api/orders`) or written under the base path the application declares; a URL naming another host belongs to another service and stays unresolved.
 - **Line markers** for controller methods and router functions.
 
 ## HTTP client

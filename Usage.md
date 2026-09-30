@@ -22,6 +22,8 @@ Open the **Explyt Spring** tool window (right sidebar). Link a Spring Boot run c
 ### Explyt Endpoints
 Open **Explyt Endpoints** to browse and navigate Spring MVC/WebFlux endpoints, router functions, JAX-RS endpoints, and message-broker listeners (Kafka/RabbitMQ). Filter and jump straight to handler code.
 
+The search field takes a URL as well as a fragment of a route. A text containing `/` is matched the way the application dispatches it — `/api/stores/42/orders` finds `/api/stores/{storeId}/orders` — and a URL pasted from a browser, a log line or a curl, such as `https://shop.example.com/shop/api/stores/42/orders?page=2`, is read without its scheme, host, query and fragment, then under the base path the application declares (`server.servlet.context-path`, `spring.mvc.servlet.path`, `spring.webflux.base-path`), and failing that under a leading prefix only the deployment knows. Any other text finds the routes that contain it. The HTTP-method and endpoint-type filters narrow the result afterwards, so a URL that exists only for another verb shows nothing rather than a different route.
+
 <!-- ASSET-TODO [P2] Endpoints tool window — static screenshot (reuse the Features asset if already shot)
      Capture: Explyt Endpoints panel with MVC routes + a Kafka/Rabbit listener; filter box visible
      Format: PNG | Theme: Darcula | Asset: drag-drop->user-attachments. Alt: "Explyt Endpoints tool window" -->

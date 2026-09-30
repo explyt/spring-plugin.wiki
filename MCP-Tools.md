@@ -217,17 +217,22 @@ Read the two halves together: there is no bean, **and** the parameter does not n
 
 **Matches across all endpoint types:** Spring MVC, WebFlux, JAX-RS, HttpExchange, OpenFeign, OpenAPI, message brokers (Kafka/RabbitMQ listeners), and event listeners.
 
-**Returns** `{ totalCount, truncated, endpoints, assumedPrefix, sharedPrefix, nearestByPrefix }`.
+**Returns** `{ totalCount, truncated, endpoints, basePath, assumedPrefix, sharedPrefix, nearestByPrefix }`.
 
 - `endpoints` is ordered by how closely each route answers the URL — an exact path, then one matching it as a pattern, then one merely containing it — and within each group **the way Spring picks a handler**: a literal route before a `{template}` one, fewer wildcards first, a `/**` catch-all last. So when several routes match one URL, the first element is the one that dispatches. This is the answer to "`/orders/export` matches both `/orders/{id}` and `/orders/export`, which one runs?".
 - `truncated` is `true` when more than 50 routes matched and only the first 50 are listed; narrow the pattern.
+- `fullPath` is the path the application serves. A mapping declared with a configuration placeholder, such as `@RequestMapping("${shop.receipts-path:/r}")`, is reported with the placeholder replaced by its value from the module's configuration files — an active profile over the profile-less file, production over test resources — else by its default; a placeholder with neither stays as written. `pathTemplate` then carries the path as declared. The key is present only when the two differ, so an endpoint without a placeholder keeps its usual shape. The value is read from configuration files, not from a running application, so a profile or an environment variable can still override it at runtime. Placeholders are resolved for annotated controllers and OpenFeign clients, whose paths Spring resolves too; a JAX-RS, `@HttpExchange` or functional route is reported as declared.
 - `line` is the line the handler's **name** is declared on, not the first line of its KDoc or Javadoc — the same line `explyt_trace_spring_call_chain` accepts and reports.
-- `assumedPrefix` covers the prefix a deployment adds. A servlet context path or a gateway prefix usually lives only in deployment configuration, so no route declares it. When no route answers the path as written, leading segments are dropped one at a time until one does, and the dropped part is reported here — `"/ctx"` for the URL above. It is `null` when the path matched as written. Treat a non-null value as a guess, not as a declared context path. Four rules keep the guess honest:
-  - under an assumed prefix, a route counts only if it opens with the same **literal** segment as the rest of the URL — a route opening with a `{template}` would otherwise absorb whatever the dropped prefix left;
-  - only a whole-path match counts, never a substring — the fragment was cut by the tool, not typed by you;
-  - the reading is settled by the path **before** the `httpMethod` filter applies, so a URL that exists only for another verb reports no match instead of dropping one more segment and answering a different URL;
-  - a miss is still read under the prefix that shares the most with the existing routes, so `nearestByPrefix` is not left empty just because the URL carries a context path; `assumedPrefix` then names the prefix the neighbourhood was read under.
-- **When `endpoints` is empty**, no route answers the URL — not as written and not after dropping a leading prefix. `nearestByPrefix` then lists the existing routes that share the longest leading path with it (in compact form — no `parameters`/`returnType`), and `sharedPrefix` names that path the way the routes declare it, with their `{templates}` rather than the values from your URL. That is the controller a new route belongs to and the conventions it has to follow, without a second call. A pattern that shares no leading segment with any route gets an empty `nearestByPrefix` and a `null` `sharedPrefix`.
+- **A URL is read three ways, and the first reading a route answers wins:**
+  1. as written;
+  2. under the **base path the application declares** — `server.servlet.context-path` followed by `spring.mvc.servlet.path` for a Spring MVC application, `spring.webflux.base-path` for a WebFlux one, with placeholders resolved. The URL has to start with it at a segment boundary, a longer base path is tried before a shorter one, and only the routes of a module that declares that very base path count — another application does not serve under it. The stripped part is reported as `basePath`, a declared fact;
+  3. under a **guessed prefix** — a gateway prefix, or a context path set only in deployment configuration, which no route and no configuration file declares. Leading segments are dropped one at a time until a route answers, and the dropped part is reported as `assumedPrefix` — `"/ctx"` for the URL above. Treat it as a guess, not as a declared context path.
+
+  Both are `null` when the path matched as written, and at most one of them is set. Three more rules keep a stripped prefix from inventing a match:
+  - under a guessed prefix, a route counts only if it opens with the same **literal** segment as the rest of the URL — a route opening with a `{template}` would otherwise absorb whatever the dropped prefix left;
+  - once a prefix is stripped, declared or guessed, only a whole-path match counts, never a substring — the fragment was cut by the tool, not typed by you;
+  - the reading is settled by the path **before** the `httpMethod` filter applies, so a URL that exists only for another verb reports no match instead of dropping one more segment and answering a different URL.
+- **When `endpoints` is empty**, no route answers the URL in any of the three readings. `nearestByPrefix` then lists the existing routes that share the longest leading path with it (in compact form — no `parameters`/`returnType`). It is read the way that shares the most, so a URL carrying a context path still gets its neighbourhood, and `basePath` or `assumedPrefix` names what was stripped for it. `sharedPrefix` names the shared path the way the routes declare it, with their `{templates}` rather than the values from your URL. That is the controller a new route belongs to and the conventions it has to follow, without a second call. A pattern that shares no leading segment with any route gets an empty `nearestByPrefix` and a `null` `sharedPrefix`.
 - Parameters report `required` the way Spring enforces it; see [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract) for the rules.
 
 <details>
@@ -254,6 +259,7 @@ Read the two halves together: there is no bean, **and** the parameter does not n
       "endpointType": "Spring MVC"
     }
   ],
+  "basePath": null,
   "assumedPrefix": null,
   "sharedPrefix": null,
   "nearestByPrefix": []
@@ -262,7 +268,7 @@ Read the two halves together: there is no bean, **and** the parameter does not n
 </details>
 
 <details>
-<summary>Example output for a deployed URL (<code>https://shop.example.com/ctx/api/stores/42/orders/7/items?page=2</code>)</summary>
+<summary>Example output for a deployed URL whose context path nothing declares (<code>https://shop.example.com/ctx/api/stores/42/orders/7/items?page=2</code>)</summary>
 
 ```json
 {
@@ -285,7 +291,39 @@ Read the two halves together: there is no bean, **and** the parameter does not n
       "endpointType": "Spring MVC"
     }
   ],
+  "basePath": null,
   "assumedPrefix": "/ctx",
+  "sharedPrefix": null,
+  "nearestByPrefix": []
+}
+```
+</details>
+
+<details>
+<summary>Example output for a declared context path and a placeholder mapping (<code>https://shop.example.com/shop/r/7/receipt</code>, with <code>server.servlet.context-path: /shop</code> and <code>@RequestMapping("${shop.receipts-path:/r}")</code> on the controller)</summary>
+
+```json
+{
+  "totalCount": 1,
+  "truncated": false,
+  "endpoints": [
+    {
+      "httpMethods": ["GET"],
+      "fullPath": "/r/{orderId}/receipt",
+      "pathTemplate": "/${shop.receipts-path:/r}/{orderId}/receipt",
+      "controllerClass": "com.example.api.ReceiptController",
+      "methodName": "receipt",
+      "filePath": "src/main/kotlin/.../ReceiptController.kt",
+      "line": 19,
+      "parameters": [
+        { "name": "orderId", "source": "PATH", "type": "java.lang.String", "required": true, "defaultValue": null }
+      ],
+      "returnType": "com.example.api.dto.ReceiptResponse",
+      "endpointType": "Spring MVC"
+    }
+  ],
+  "basePath": "/shop",
+  "assumedPrefix": null,
   "sharedPrefix": null,
   "nearestByPrefix": []
 }
@@ -300,6 +338,7 @@ Read the two halves together: there is no bean, **and** the parameter does not n
   "totalCount": 0,
   "truncated": false,
   "endpoints": [],
+  "basePath": null,
   "assumedPrefix": null,
   "sharedPrefix": "/api/stores/{storeId}/orders/export",
   "nearestByPrefix": [
@@ -336,11 +375,11 @@ Lists the HTTP endpoints of **one controller** (`controllerFilter`) or of the wh
 | Argument | Purpose |
 |---|---|
 | `controllerFilter` | Substring match on the controller class name. |
-| `endpointType` | One of `SPRING_MVC`, `SPRING_WEBFLUX`, `SPRING_JAX_RS`, `SPRING_HTTP_EXCHANGE`, `SPRING_OPEN_FEIGN`, `SPRING_BOOT`, `OPENAPI`. |
-| `offset` / `limit` | Page through a large project. |
+| `endpointType` | One of `SPRING_MVC` (annotated controllers of Spring MVC and WebFlux alike, and Spring MVC functional routes), `SPRING_WEBFLUX` (WebFlux functional routes), `SPRING_JAX_RS`, `SPRING_HTTP_EXCHANGE`, `SPRING_OPEN_FEIGN` or `ACTUATOR`. The tool description also names `SPRING_BOOT` and `OPENAPI`, but the listing holds HTTP endpoints only, so those two select nothing. |
+| `offset` / `limit` | Page through a large project — `limit` is 500 by default and at most 2000. |
 | `compact` | Omit `parameters` and `returnType` from every entry. |
 
-**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, parameters, return type, file location, endpoint type), `totalCount` (how many matched the filters), `offset` (the index this page starts at), and `truncated` (`true` when more matches remain after this page). Parameters are extracted the same way as in [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), so `required` follows the same rules. When `truncated` is `true`, either narrow the result with the filters or request the next page with `offset` + the number of endpoints returned.
+**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, parameters, return type, file location, endpoint type), `totalCount` (how many matched the filters), `offset` (the index this page starts at), and `truncated` (`true` when more matches remain after this page). Parameters are extracted the same way as in [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), so `required` follows the same rules. `fullPath` has configuration placeholders resolved, and `pathTemplate` carries the declaration only when it differs, exactly as in [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) — in the compact form too. When `truncated` is `true`, either narrow the result with the filters or request the next page with `offset` + the number of endpoints returned.
 
 > **Reach for `compact` on the first call.** The `parameters` arrays are the bulk of the payload — on a 136-endpoint project the full form is roughly 120 KB of single-line JSON, which a line-based reader cannot chunk — and the filters cannot help you before you know which controllers exist. `compact` omits `parameters` and `returnType` (**absent**, not empty, so a projection is never mistaken for an endpoint that takes no parameters) and skips computing them, so it is faster as well as smaller. Then call `explyt_get_spring_endpoint_contract` on the handful of endpoints you actually care about.
 
@@ -350,6 +389,7 @@ Lists the HTTP endpoints of **one controller** (`controllerFilter`) or of the wh
 ```json
 {
   "totalCount": 2,
+  "offset": 0,
   "truncated": false,
   "endpoints": [
     {
@@ -423,7 +463,7 @@ Each parameter carries a `source` saying what binds it:
 
 | `source` | Bound by | `name` and `required` |
 |---|---|---|
-| `PATH`, `QUERY`, `BODY`, `HEADER`, `COOKIE`, `MODEL` | The matching Spring annotation. | `name` is the **wire** name, not the Java one — `@CookieValue("sid") String sessionId` is reported as `sid`. `required` is what the annotation declares, except for `QUERY` and `HEADER`: there it is `false` whenever Spring accepts a request without the value — a `defaultValue` (whatever `required` says), an `Optional`, a `@Nullable` parameter, a Kotlin nullable type or a Kotlin default value. `defaultValue` carries the declared default, `null` when there is none. |
+| `PATH`, `QUERY`, `PART`, `BODY`, `HEADER`, `COOKIE`, `MODEL` | The matching Spring annotation. `PART` is a multipart part: a `@RequestPart`, or a `@RequestParam` of a `MultipartFile` or `Part` type in a Spring MVC application. | `name` is the **wire** name, not the Java one — `@CookieValue("sid") String sessionId` is reported as `sid`. `required` is what the annotation declares, except for a `@RequestParam` (`QUERY`, or `PART` for a multipart value) and a `@RequestHeader` (`HEADER`): there it is `false` whenever Spring accepts a request without the value — a `defaultValue` (whatever `required` says), an `Optional`, a `@Nullable` parameter, a Kotlin nullable type or a Kotlin default value. `defaultValue` carries the declared default, `null` when there is none. |
 | `FRAMEWORK` | The container — `WebRequest`, `Principal`, `Locale`, `Errors`, servlet types, … | `required` is `null`. |
 | `UNKNOWN` | Something the tool cannot identify, usually a project-local `HandlerMethodArgumentResolver`. | `required` is `null`. |
 
@@ -435,7 +475,9 @@ Each parameter carries a `source` saying what binds it:
 
 > **Why `required` follows Spring rather than the attribute.** `@RequestParam(required = true, defaultValue = "7d")` reads as mandatory, but Spring fills in `7d` and never rejects the request. A client or an OpenAPI description generated from `required: true` would make a caller send a value the endpoint does not need.
 
-**Returns** the same `{ totalCount, truncated, endpoints, assumedPrefix, sharedPrefix, nearestByPrefix }` object as `explyt_find_spring_endpoint`, with a contract in place of each endpoint. A deployed URL is read the same way, so the URL of a failing request can be inspected as it was sent, and `assumedPrefix` reports a guessed context path. If several routes match, the one Spring dispatches to comes first; if none match, `nearestByPrefix` names the routes around the pattern.
+**Returns** the same `{ totalCount, truncated, endpoints, basePath, assumedPrefix, sharedPrefix, nearestByPrefix }` object as `explyt_find_spring_endpoint`, with a contract in place of each endpoint. A deployed URL is read the same three ways, so the URL of a failing request can be inspected as it was sent: `basePath` names a context path the configuration declares, `assumedPrefix` a guessed one. `fullPath` and `pathTemplate` follow the same rules too. If several routes match, the one Spring dispatches to comes first; if none match, `nearestByPrefix` names the routes around the pattern.
+
+`contractStatus` is `COMPLETE` when a handler method declares the endpoint, and `PARTIAL` for a functional route (`coRouter`, `router`, `RouterFunctions.route`) or an endpoint declared in an OpenAPI document, which have no handler signature. A `PARTIAL` contract reports what the declaration states — the path, the verb, the declaring element and the path variables its URL template names — and `contractUnavailableReason` says where the rest has to be read. Its empty `parameters` mean "not declared here", never "the endpoint takes nothing".
 
 <details>
 <summary>Example output (abridged)</summary>
@@ -472,9 +514,12 @@ Each parameter carries a `source` saying what binds it:
       "produces": ["application/json"],
       "consumes": ["application/json"],
       "serviceCall": { "target": "com.example.service.OrderService.createOrder", "filePath": "src/main/kotlin/.../OrderService.kt", "line": 88 },
-      "endpointType": "Spring MVC"
+      "endpointType": "Spring MVC",
+      "contractStatus": "COMPLETE",
+      "contractUnavailableReason": null
     }
   ],
+  "basePath": null,
   "assumedPrefix": null,
   "sharedPrefix": null,
   "nearestByPrefix": []
@@ -508,55 +553,107 @@ Each parameter carries a `source` saying what binds it:
   - a method the framework implements for a project interface, such as a Spring Data repository method. A query method declared in the repository and one inherited from `CrudRepository` look the same, named after the project repository: `OrderRepository.findById`.
 - **Interfaces are followed to their implementations.** A call written against an interface or an abstract method is followed to every implementation in the project, and `via` names the method it was written against.
 - **`depth` counts calls into other classes** (default 3, at most 10). A call to the same class, a supertype, an enclosing or nested class such as a companion, or a top-level function of the same file is still the same unit of code: it costs nothing, and the method it reaches carries `reachedBy: INTERNAL`.
-- **The chain is capped at 50 methods**; `truncated` is `true` when reachable methods were left out.
+- **The chain is capped at 50 methods**; `chainLimitReached` is `true` when reachable methods were left out.
 
-**`includeTests: true`** (the default) is the key option: it searches the test sources for calls to each traced project method and reports the **test files + line numbers**, so the agent updates every `mock { on { … } }` / `verify(repo).…(…)` up front and avoids the "edit → compile → fail → fix → repeat" cycle. References are searched on the traced methods themselves: a test that reaches a method only through its interface or over HTTP is not listed yet ([#452](https://github.com/explyt/spring-plugin/issues/452)).
+| Argument | Purpose |
+|---|---|
+| `filePath` | The project-relative source file of the starting method. |
+| `line` | Any line of the starting method. A line that belongs to no method is refused with the nearest method declarations in that file. |
+| `depth` | How many calls into other classes to follow — 3 by default; values outside 1–10 are clamped. |
+| `includeTests` | Whether to search the tests that depend on each traced method — `true` by default. |
+| `offset` / `limit` / `maxChars` / `expectedRevision` | Page through a long chain; see **Budget and paging** below. |
+
+**`includeTests: true`** (the default) is the key option: it tells the agent which tests a change to each traced method breaks, so it updates every `mock { on { … } }` / `verify(repo).…(…)` up front and avoids the "edit → compile → fail → fix → repeat" cycle.
+
+- `testReferences`, on **every node**: the test files and lines that refer to the method itself (`via: null`), or to the interface or abstract method a call reached it through (`via` names that method). A test that mocks an interface-typed bean holds the second kind. A line already found directly is not listed again through the interface. The test sources searched are those of the starting method's module and of the modules that depend on it.
+- `testUrlReferences`, on the **starting node only**: the MockMvc and WebTestClient requests in test sources whose URL addresses the endpoint the starting method handles — a relative path, an absolute URL naming this machine (`localhost`, `127.0.0.1`, `0.0.0.0` or `[::1]`, any port), or a path under the base path the application declares. It is an empty list when the starting method handles no endpoint. `endpointPath` is the route as the endpoint declares it, not the literal URL the test sends. A request sent through any other HTTP client is not detected, and a URL match is weaker evidence than a resolved reference, which is why it has a field of its own.
+- **Absent means "not requested", empty means "none found".** With `includeTests: false` both keys are absent from every node; with `includeTests: true` an empty list means that no test was found.
+
+**Budget and paging.** The answer is `{ status, chainLimitReached, revision, totalCount, offset, truncated, nextOffset, chain }`. A page holds at most `limit` nodes (20 by default, range `1`–`50`) within `maxChars` of compact JSON (8000 by default, range `512`–`16000`), measured on the finished document, so a page can end before `limit` is reached. The chain is built once per call, and test references are searched only for the nodes a page attempts to serve. When `truncated` is `true`, repeat the call with `offset` = `nextOffset` and `expectedRevision` = `revision`: the pages together serve every node once, and a `node` id on one page refers to the same chain on another. `revision` fingerprints the PSI state and the normalized query — `filePath`, `line`, `depth` and `includeTests` — so a code change or another query between pages is answered with `RESULT_CHANGED` instead of a slice of a different chain; `limit` and `maxChars` may change freely between pages. A negative `offset`, a `limit` or `maxChars` out of range, or an `offset` above 0 without `expectedRevision` is refused as `INVALID_ARGUMENT`. A single node too large for the budget is answered with `RESPONSE_TOO_LARGE`, which names the `maxChars` that would fetch it.
+
+> **Shape change.** Earlier builds answered `{ chain, truncated, testReferences }`: `truncated` flagged the 50-method cap, and the test references were listed once for the whole chain. The cap is now `chainLimitReached`, `truncated` belongs to the page, and the test references sit on each node.
 
 <details>
 <summary>Example output (abridged)</summary>
 
 ```json
 {
+  "status": "OK",
+  "chainLimitReached": false,
+  "revision": "5e2a90c4d1b7f368",
+  "totalCount": 5,
+  "offset": 0,
+  "truncated": false,
+  "nextOffset": null,
   "chain": [
     { "id": 0, "layer": "CONTROLLER", "reachedBy": null,
-      "className": "com.example.api.OrderItemsController", "methodName": "items",
+      "className": "com.example.api.OrderItemsController", "methodName": "listOrderItems",
       "filePath": "src/main/kotlin/.../OrderItemsController.kt", "line": 23,
       "parameters": ["storeId", "orderId", "page"],
+      "aop": [],
       "callsInto": [
         { "target": "OrderItemsController.pageOf", "kind": "INTERNAL", "line": 26, "node": 1, "via": null },
         { "target": "OrderItemsServiceImpl.listItems", "kind": "PROJECT", "line": 27, "node": 2,
           "via": "OrderItemsService.listItems" }
+      ],
+      "testReferences": [],
+      "testUrlReferences": [
+        { "filePath": "src/test/kotlin/.../OrderItemsControllerTest.kt", "lines": [41],
+          "endpointPath": "/api/stores/{storeId}/orders/{orderId}/items" }
       ] },
     { "id": 1, "layer": "CONTROLLER", "reachedBy": "INTERNAL",
       "className": "com.example.api.OrderItemsController", "methodName": "pageOf",
       "filePath": "src/main/kotlin/.../OrderItemsController.kt", "line": 34,
-      "parameters": ["page"], "callsInto": [] },
+      "parameters": ["page"], "aop": [], "callsInto": [], "testReferences": [] },
     { "id": 2, "layer": "SERVICE", "reachedBy": "PROJECT",
       "className": "com.example.service.OrderItemsServiceImpl", "methodName": "listItems",
       "filePath": "src/main/kotlin/.../OrderItemsServiceImpl.kt", "line": 18,
       "parameters": ["storeId", "orderId", "page"],
+      "aop": [
+        { "annotation": "org.springframework.transaction.annotation.Transactional", "declaredOn": "CLASS" }
+      ],
       "callsInto": [
         { "target": "OrderRepository.findById", "kind": "EXTERNAL", "line": 21, "node": null, "via": null },
         { "target": "OrderItemsQueries.fetchItems", "kind": "PROJECT", "line": 23, "node": 3, "via": null }
+      ],
+      "testReferences": [
+        { "filePath": "src/test/kotlin/.../OrderItemsControllerTest.kt", "lines": [29],
+          "via": "OrderItemsService.listItems" },
+        { "filePath": "src/test/kotlin/.../OrderItemsServiceImplTest.kt", "lines": [55, 128], "via": null }
       ] },
     { "id": 3, "layer": "REPOSITORY", "reachedBy": "PROJECT",
       "className": "com.example.repo.OrderItemsQueries", "methodName": "fetchItems",
       "filePath": "src/main/kotlin/.../OrderItemsQueries.kt", "line": 12,
       "parameters": ["orderId", "page"],
+      "aop": [
+        { "annotation": "org.springframework.cache.annotation.Cacheable", "declaredOn": "METHOD" }
+      ],
       "callsInto": [
         { "target": "OrderItemsQueries.itemsSql", "kind": "INTERNAL", "line": 14, "node": 4, "via": null },
         { "target": "JdbcTemplate.queryForList", "kind": "EXTERNAL", "line": 15, "node": null, "via": null }
-      ] },
+      ],
+      "testReferences": [] },
     { "id": 4, "layer": "REPOSITORY", "reachedBy": "INTERNAL",
       "className": "com.example.repo.OrderItemsQueries", "methodName": "itemsSql",
       "filePath": "src/main/kotlin/.../OrderItemsQueries.kt", "line": 20,
-      "parameters": ["page"], "callsInto": [] }
-  ],
-  "truncated": false,
-  "testReferences": [
-    { "filePath": "src/test/kotlin/.../OrderItemsServiceImplTest.kt",
-      "referencedMethods": [{ "method": "OrderItemsServiceImpl.listItems", "lines": [55, 128] }] }
+      "parameters": ["page"], "aop": [], "callsInto": [], "testReferences": [] }
   ]
+}
+```
+</details>
+
+<details>
+<summary>Example output for a continuation after the code changed</summary>
+
+```json
+{
+  "status": "ERROR",
+  "error": {
+    "code": "RESULT_CHANGED",
+    "message": "The model or the query changed since the previous page; start again at offset 0.",
+    "choices": [],
+    "truncated": false
+  }
 }
 ```
 </details>
@@ -568,12 +665,14 @@ Each `chain` node carries:
 - `reachedBy` — `INTERNAL` for a helper of the class that called it, `PROJECT` for a method reached from another class, `null` for the method the trace started from;
 - `className`, `methodName`, `filePath` and `line` — the method name is the one in the source, so a Kotlin `internal` function appears as `itemsSql`, not as the JVM's `itemsSql$module_name`, and `line` is the line of that name;
 - `parameters` — as declared: no `$this$…` receiver of an extension function, no `$completion` of a `suspend` function;
+- `aop` — the annotations Spring applies through a proxy: `@Transactional` (Spring's, or `jakarta.transaction`/`javax.transaction`), `@Async`, `@Cacheable`, `@CachePut`, `@CacheEvict`, `@CacheConfig` and `@Caching`, declared on the method (`declaredOn: METHOD`) or on its class (`declaredOn: CLASS`), the method's own first. A project annotation meta-annotated with one of them is reported as the annotation it stands for. An empty list means none is declared. **A self-invocation bypasses the proxy:** when a node is reached through a call of `kind: INTERNAL` — `reachedBy: INTERNAL` — its `aop` annotations do not take effect for that call;
 - `callsInto` — every call the method makes:
   - `target` — the class and method it reaches;
   - `kind` — `INTERNAL`, `PROJECT` or `EXTERNAL`;
   - `line` — the line of the **call itself**, where a new argument is threaded through;
   - `node` — the `id` of the chain node it reaches, `null` for an `EXTERNAL` call or a method the trace did not expand;
-  - `via` — the interface method it was written against.
+  - `via` — the interface method it was written against;
+- `testReferences` and `testUrlReferences` — see `includeTests` above.
 
 Methods are listed in the order they were expanded, nearest first, so a helper appears right after its caller.
 
@@ -706,7 +805,12 @@ Imperatives bound to a **moment** bind far harder. Paste this into your `CLAUDE.
   without a leading prefix; `nearestByPrefix` then shows the controller it belongs to.
 - Given a URL from a bug report, a frontend call or a log line, start with `explyt_find_spring_endpoint` — paste
   the URL as is, scheme, host and query included — then `explyt_trace_spring_call_chain` on the handler for the
-  logic behind it. A non-null `assumedPrefix` means a leading context path was guessed and dropped, not declared.
+  logic behind it. A non-null `basePath` is the context path the configuration declares; a non-null
+  `assumedPrefix` means a leading path was guessed and dropped, not declared.
+- Before changing a service method's signature or threading a parameter through the layers, run
+  `explyt_trace_spring_call_chain` on it: each node's `testReferences` lists the tests the change breaks, including
+  the ones that mock an interface. Continue a truncated page with `offset` = `nextOffset` and `expectedRevision` =
+  `revision`.
 - Before writing a client, a test or a frontend call against an endpoint, run `explyt_get_spring_endpoint_contract`.
 - Before writing a query, a migration or a DTO, run `explyt_get_spring_data_entities` with `packageFilter` to
   list the entities, then call it again with `className` and `includeDetails: true` for the one you are

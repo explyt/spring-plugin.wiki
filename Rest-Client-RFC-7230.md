@@ -10,6 +10,8 @@ Accept: application/json
 
 Click the **▶️ Run** icon next to a request section to execute it; responses appear in the Run tool window.
 
+**URL completion.** After the HTTP method, completion offers the local servers of the module the file belongs to: `http://localhost:<port>` for each configured `server.port` (and `8080`), followed by the base path the Spring Boot application declares — `server.servlet.context-path` and `spring.mvc.servlet.path` for Spring MVC, `spring.webflux.base-path` for WebFlux. A request completed this way reaches the path the application serves.
+
 ## Configure your runner
 
 **JetBrains HttpClient CLI** (recommended for Community Edition):
