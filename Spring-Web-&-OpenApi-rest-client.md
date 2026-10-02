@@ -25,7 +25,31 @@ The generated OpenAPI describes the paths and servers the running application an
 - **The servers carry the application's base path.** For a Spring MVC application the offered servers are `http://localhost:<port>` for each configured `server.port` (and `8080`), followed by `server.servlet.context-path` and then `spring.mvc.servlet.path`; for a WebFlux application, by `spring.webflux.base-path`. With `server.servlet.context-path: /shop`, a request to `/api/orders` goes to `http://localhost:8080/shop/api/orders` instead of answering 404. A placeholder in the base path is resolved the same way; a root `/`, a value only an environment variable supplies, and a key of the other web stack are not used as a prefix. A plain `http://localhost:8080` is still listed after these servers.
 - **Optional parameters are not marked required.** A `@RequestParam` or `@RequestHeader` with a `defaultValue` — whatever its `required` attribute says — or one declared `Optional`, `@Nullable`, as a Kotlin nullable type or with a Kotlin default value, is written with `required: false`, next to its `default`. Spring accepts a request without such a value, and a client generated from `required: true` would make the caller send one it does not need.
 
-The same resolved paths are shown in the [Explyt Endpoints](Usage#explyt-endpoints) tool window and by the [MCP tools](MCP-Tools), and URL navigation from MockMvc and WebClient calls reaches controllers declared this way; the same base path is offered by the `.http` URL completion ([Rest Client RFC 7230](Rest-Client-RFC-7230)). Placeholders are resolved in Spring MVC and WebFlux `@RequestMapping` paths and in OpenFeign clients, whose paths Spring resolves too; JAX-RS `@Path` and `@HttpExchange` paths are used as written.
+The same resolved paths are shown in the [Explyt Endpoints](Usage#explyt-endpoints) tool window and by the [MCP tools](MCP-Tools), URL navigation from MockMvc and WebClient calls reaches controllers declared this way, and [test requests](#test-requests-count-as-endpoint-usages) to them count as usages; the same base path is offered by the `.http` URL completion ([Rest Client RFC 7230](Rest-Client-RFC-7230)). Placeholders are resolved in Spring MVC and WebFlux `@RequestMapping` paths and in OpenFeign clients, whose paths Spring resolves too; JAX-RS `@Path` and `@HttpExchange` paths are used as written.
+
+## Kotlin `suspend` handlers
+
+A Kotlin `suspend` function compiles to a method with one more, last parameter — the coroutine continuation — and the return type `Object`. Spring supplies the continuation itself and answers with the type the function declares, and so does the plugin:
+
+- the endpoint gutter's "Add endpoint to OpenAPI", "Run in Swagger" and the generated OpenAPI describe the response of `suspend fun find(@PathVariable id: Long): ResponseEntity<OrderResponse>` as `OrderResponse`, not as `object`; a `suspend` function returning `Unit` has no response body, like a non-`suspend` one;
+- a Kotlin JAX-RS resource finds its request body — the un-annotated parameter — and never takes the continuation for it;
+- Retrofit and `@HttpExchange` `suspend` client methods are read the same way.
+
+## Test requests count as endpoint usages
+
+The endpoint gutter's **Navigate To Endpoint Usage** lists the tests that send a request to the endpoint, and the [MCP call trace](MCP-Tools#explyt_trace_spring_call_chain) reports the same requests as `testUrlReferences`. Only the URL argument of a request call is read — a list of path-like strings handed to a classifier in a test is data, not a request, and is never listed.
+
+| Client | Counts when the URL names | HTTP method read from |
+|---|---|---|
+| **MockMvc** request builders (`get`, `post`, …, `request`), with a String or `URI` URL | **any host**: MockMvc dispatches inside the JVM to the controller under test, and the host only becomes the request's server name and `Host` header — a multi-tenant or multi-brand test sets it on purpose | the builder method, or its `HttpMethod` argument |
+| **WebTestClient** `uri(…)` | this machine only | the call it is made on: `get()`, `post()`, `method(HttpMethod.X)` |
+| **`java.net.http`** `HttpRequest.newBuilder(URI)` and `HttpRequest.Builder.uri(URI)` | this machine only | the builder chain — `.POST(…)`, `.DELETE()`, … — and GET when the chain is built with `build()` without naming one |
+| **`RestClient`** `uri(…)` | this machine only | the call it is made on: `get()`, `post()`, `method(HttpMethod.X)` |
+| **`RestTemplate`**, **`TestRestTemplate`**, any `RestOperations` | this machine only | the method name — `getForObject`, `postForEntity`, `put`, `delete`, … — or the `HttpMethod` argument of `exchange` and `execute` |
+
+"This machine" is a relative path, or an absolute URL naming `localhost`, `127.0.0.1`, `0.0.0.0` or `[::1]`, with any port — the `http://localhost:$port/…` of a `@SpringBootTest(webEnvironment = RANDOM_PORT)` test. A real client calling another host calls another service, not the project. WebTestClient follows the same rule because whether it is bound to a controller or to a running server is decided where the client is built — usually an injected field — not in the expression that sends the request.
+
+A path under the base path the application declares counts too. The URL may be written as a constant, a Kotlin string template (`"/api/orders/$id"`, `"${base}/orders"`), a Java concatenation (`"/api/orders/" + id`), `URI.create(…)` or `new URI(…)`; every part known only at run time counts as one path segment, so `"/api/orders/$id"` reaches `/api/orders/{orderId}` but not `/api/orders/{orderId}/items`. A URL assembled inside the test's own helper from a parameter — `"http://localhost:$port$path"` — is not found.
 
 ## Generate OpenAPI doc from Spring Web controllers/methods
 
