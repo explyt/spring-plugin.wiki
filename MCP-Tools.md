@@ -664,7 +664,14 @@ On the wire, `status` is `"PAID"`, `"SHIPPED"` or `"on_hold"`, and `channel` is 
 
 `serviceCall` is the first entry of `serviceCalls`, kept for callers that read only it. It is often such a guard or resolver rather than the service that handles the request. To follow a request through the layers — including the calls the service makes in turn — call [`explyt_trace_spring_call_chain`](#explyt_trace_spring_call_chain) on the handler.
 
-**A call through a local copy of an injected bean is listed too.** Kotlin code commonly copies a nullable bean into a local `val` to smart-cast it. A local counts as the bean when it can never hold anything else — a Kotlin `val`, or a Java local that is `final` or never written after its initializer. Its initializer is read through parentheses, a cast, `!!`, `requireNotNull`/`checkNotNull`/`Objects.requireNonNull`, and an elvis whose right side leaves the scope (`throw`, `return`, `error(…)`, `TODO()`). A `var`, a reassigned Java local, or `x ?: Default()`, which can hold either side, is not a copy. "Source order" is the order the handler is walked in: an outer call comes before the calls in its arguments. [`explyt_trace_spring_call_chain`](#explyt_trace_spring_call_chain) follows the same rule, so a library call on a copied injected dependency is an `EXTERNAL` leaf there.
+**A call through a local copy of an injected bean is listed too.** Kotlin code commonly copies a nullable bean into a local `val` to smart-cast it. A local counts as the bean when it can never hold anything else — a Kotlin `val`, or a Java local that is `final` or never written after its initializer. Its initializer is read through parentheses, a cast, `!!`, `requireNotNull`/`checkNotNull`/`Objects.requireNonNull`, and an elvis whose right side leaves the scope (`throw`, `return`, `error(…)`, `TODO()`). A `var`, a reassigned Java local, or `x ?: Default()`, which can hold either side, is not a copy. "Source order" is the order the handler is walked in: an outer call comes before the calls and references in its arguments. [`explyt_trace_spring_call_chain`](#explyt_trace_spring_call_chain) follows the same rule, so a library call on a copied injected dependency is an `EXTERNAL` leaf there.
+
+**A bean method passed as a callable reference is a call too.** `input.use(validator::validate)` or `orders.forEach(orderStore::save)`, in Kotlin or Java, hands the method to a function that invokes it, so it is listed like `validator.validate(input)` would be, with `callLine` at the reference. The receiver is read the same way as a call's, local copies included. Not listed:
+
+- a reference qualified by a type, such as `String::trim` or `OrderStore::size`: it names no object, so it is never an injected bean;
+- `this::normalize`: a helper of the handler's own class, not a bean;
+- a property reference such as `orderStore::capacity`, which reads a value although it resolves to a getter;
+- a constructor reference such as `::OrderLine`.
 
 <details>
 <summary>Example: a guard and a service called through local copies (abridged)</summary>
@@ -768,6 +775,7 @@ fun history(@PathVariable orderId: Long, request: HttpServletRequest): List<Orde
 - **Except where the request leaves the application.** Such a call is listed with `kind: EXTERNAL` and not followed:
   - a library method called on an injected dependency, or on a local copy of one (see [Service calls](#service-calls)), e.g. `JdbcTemplate.queryForList` or `KafkaTemplate.send` — calls on an injected JDK or Kotlin type, such as a `Clock`, stay out;
   - a method the framework implements for a project interface, such as a Spring Data repository method. A query method declared in the repository and one inherited from `CrudRepository` look the same, named after the project repository: `OrderRepository.findById`.
+- **A method passed as a callable reference is a call.** `input.use(validator::validate)`, `orders.forEach(orderStore::save)` or `names.map(this::normalize)` is listed in `callsInto` at the reference's line, with the same `kind` a written-out call would have. A reference qualified by a type is followed when it reaches a project method — `lines.map(OrderLine::render)` is a `PROJECT` call — and left out like any library call otherwise, as `String::trim` is. Property references (`OrderLine::label`) and constructor references (`::OrderLine`) are not calls.
 - **Interfaces are followed to their implementations.** A call written against an interface or an abstract method is followed to every implementation in the project, and `via` names the method it was written against.
 - **`depth` counts calls into other classes** (default 3, at most 10). A call to the same class, a supertype, an enclosing or nested class such as a companion, or a top-level function of the same file is still the same unit of code: it costs nothing, and the method it reaches carries `reachedBy: INTERNAL`.
 - **The chain is capped at 50 methods**; `chainLimitReached` is `true` when reachable methods were left out.
@@ -888,7 +896,7 @@ Each `chain` node carries:
 - `className`, `methodName`, `filePath` and `line` — the method name is the one in the source, so a Kotlin `internal` function appears as `itemsSql`, not as the JVM's `itemsSql$module_name`, and `line` is the line of that name;
 - `parameters` — as declared: no `$this$…` receiver of an extension function, no `$completion` of a `suspend` function;
 - `aop` — the annotations Spring applies through a proxy: `@Transactional` (Spring's, or `jakarta.transaction`/`javax.transaction`), `@Async`, `@Cacheable`, `@CachePut`, `@CacheEvict`, `@CacheConfig` and `@Caching`, declared on the method (`declaredOn: METHOD`) or on its class (`declaredOn: CLASS`), the method's own first. A project annotation meta-annotated with one of them is reported as the annotation it stands for. An empty list means none is declared. **A self-invocation bypasses the proxy:** when a node is reached through a call of `kind: INTERNAL` — `reachedBy: INTERNAL` — its `aop` annotations do not take effect for that call;
-- `callsInto` — every call the method makes:
+- `callsInto` — every call the method makes, including a method passed as a callable reference:
   - `target` — the class and method it reaches;
   - `kind` — `INTERNAL`, `PROJECT` or `EXTERNAL`;
   - `line` — the line of the **call itself**, where a new argument is threaded through;
