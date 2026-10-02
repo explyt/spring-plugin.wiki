@@ -56,21 +56,54 @@ Lists Spring Boot applications in the current workspace, including detected Spri
 ### `explyt_get_project_beans_by_spring_boot_application`
 Returns the beans for a selected Spring Boot application, filtered by a bean type — `CONTROLLER`, `REPOSITORY`, `CONFIGURATION`, `COMPONENT`, `CONFIGURATION_PROPERTIES`, `AUTO_CONFIGURATION`, `ASPECT`, or `MESSAGE_MAPPING` — without searching every source file for stereotypes. Pass the application's fully-qualified class name (from `explyt_get_spring_boot_applications`) and the `beanType`.
 
-**Answers from one chosen model.** Optional `source` (`AUTO`, `STATIC`, `NATIVE_SNAPSHOT`, default `AUTO`) and `contextId` pick that model, the same way `explyt_find_spring_bean` does — so the two tools describe one application rather than two differently-scoped estimates of it. When the choice is ambiguous (several recorded contexts) or the application class matches nothing, the tool **fails with a message naming the choices** instead of returning an empty array that reads as "this application has no beans".
+**Answers from one chosen model.** Optional `source` (`AUTO`, `STATIC`, `NATIVE`, default `AUTO`) and `contextId` pick that model, the same way `explyt_find_spring_bean` does — so the two tools describe one application rather than two differently-scoped estimates of it. `AUTO` prefers a loaded [native context](Native-Context-Mode) and never switches to the static model by itself. When the choice is ambiguous (several recorded contexts) or the application class matches nothing, the tool **fails with a message naming the choices** instead of returning an empty array that reads as "this application has no beans".
 
 **One row per name.** A bean declared as `@Bean(name = {"systemClock", "utcClock"})` appears as two rows. That is this tool's long-standing enumeration and it is kept deliberately: `explyt_find_spring_bean` counts the same bean as **one identity** with an alias. Enumerating names and counting beans are different questions — do not compare the two counts.
 
 **A `@Bean` whose type comes from a library is listed.** `@Bean Clock systemClock()` used to fall out of this listing because `java.time.Clock` has no module of its own; the declaring factory method now supplies the module. `moduleName` is `""` when the bean genuinely has no project sources (a library or native-only bean) — the row is still returned, never dropped.
 
-The successful response shape is unchanged: a bare array of `{ beanName, className, moduleName }`.
+**Every row names the model that answered.** The response is a bare array. A row from the static model is exactly `{ beanName, className, moduleName, source }` with `source: "STATIC"`, an estimate of the module. A row from a recorded context has `source: "NATIVE_SNAPSHOT"` and adds:
+
+- `contextId` — which loaded context it comes from;
+- `snapshotImportedAt` — when that context was last imported, in ISO-8601 UTC; absent when the IDE does not know.
+
+A recorded context is never live: when your sources changed after `snapshotImportedAt`, pass `source=STATIC` for an answer read from them.
+
+**`limitations` is about the row's own bean.** It appears only when that bean has one — `ALIASES_NOT_EXPORTED` means the context did not export the bean's aliases, so it may answer to more names than listed. Facts about the whole model follow from `source` and are not repeated on every row.
 
 <details>
-<summary>Example output (beanType = REPOSITORY)</summary>
+<summary>Example output (beanType = REPOSITORY, static model)</summary>
 
 ```json
 [
-  { "beanName": "orderRepository",     "className": "com.example.repo.OrderRepository",     "moduleName": "orders-service.main" },
-  { "beanName": "orderItemRepository", "className": "com.example.repo.OrderItemRepository", "moduleName": "orders-service.main" }
+  { "beanName": "orderRepository",     "className": "com.example.repo.OrderRepository",     "moduleName": "orders-service.main", "source": "STATIC" },
+  { "beanName": "orderItemRepository", "className": "com.example.repo.OrderItemRepository", "moduleName": "orders-service.main", "source": "STATIC" }
+]
+```
+</details>
+
+<details>
+<summary>Example output (beanType = COMPONENT, recorded context)</summary>
+
+```json
+[
+  {
+    "beanName": "orderService",
+    "className": "com.example.service.OrderService",
+    "moduleName": "orders-service.main",
+    "source": "NATIVE_SNAPSHOT",
+    "contextId": "orders-service",
+    "snapshotImportedAt": "2026-10-01T18:42:07.412Z"
+  },
+  {
+    "beanName": "systemClock",
+    "className": "java.time.Clock",
+    "moduleName": "orders-service.main",
+    "source": "NATIVE_SNAPSHOT",
+    "contextId": "orders-service",
+    "snapshotImportedAt": "2026-10-01T18:42:07.412Z",
+    "limitations": ["ALIASES_NOT_EXPORTED"]
+  }
 ]
 ```
 </details>
@@ -91,9 +124,23 @@ The successful response shape is unchanged: a bare array of `{ beanName, classNa
 
 Passing both a selector and a file, or neither, is refused as `INVALID_ARGUMENT` before any model is read. `column` only applies to `INJECTION`, and is needed when one line declares several parameters — otherwise the tool answers `INJECTION_POINT_REQUIRED` with the candidate positions rather than silently picking the first. A place Spring does not inject into — a plain field, a local variable — is `UNSUPPORTED_INJECTION_POINT`, which is a different statement from "no bean exists".
 
-**The answer is relative to a model, and says which one.** `model.source` is either `STATIC` (`precision: MODULE_ESTIMATE` — the IDE's static model, scoped to the application's module) or `NATIVE_SNAPSHOT` (`precision: SELECTED_SNAPSHOT` — a context recorded by [Native Context Mode](Native-Context-Mode), which can be out of date; `NATIVE_SNAPSHOT_NOT_LIVE` then appears in `model.limitations`). **Neither proves that the application starts or that injection succeeds** — they describe what the IDE knows, not a running container. Nothing is launched or refreshed to answer.
+**The answer is relative to a model, and says which one.** `source` (`AUTO`, `STATIC`, `NATIVE`, default `AUTO`) chooses it, and `model.source` names the one that answered:
+
+- `STATIC` (`precision: MODULE_ESTIMATE`) — the IDE's static model, scoped to the application's module;
+- `NATIVE_SNAPSHOT` (`precision: SELECTED_SNAPSHOT`) — a context recorded by [Native Context Mode](Native-Context-Mode). It is never live, so `NATIVE_SNAPSHOT_NOT_LIVE` appears in `model.limitations`, and `model.snapshotImportedAt` says when it was last imported (ISO-8601 UTC; absent when the IDE does not know).
+
+`AUTO` prefers a loaded recorded context and **never switches to the static model by itself**. When your sources changed after `snapshotImportedAt`, pass `source=STATIC` for an answer read from them. **Neither model proves that the application starts or that injection succeeds** — they describe what the IDE knows, not a running container. Nothing is launched or refreshed to answer.
 
 **Outcomes.** Uncertainty outranks counting: if the match could not be computed completely (`matchCompleteness: PARTIAL`), the outcome is `INDETERMINATE` whatever the number of candidates, and `model.limitations` says why.
+
+**The uncertainty belongs to this query, not to the whole snapshot.** A recorded context can hold beans whose class no longer resolves — renamed or deleted since the import. Such a record makes the answer `PARTIAL` only if it **could answer the query**. That is decided by the fully qualified type the context recorded for the bean, never by a simple name. The record counts when:
+
+- the context recorded no type for it;
+- its recorded type is declared more than once in scope;
+- its recorded type is the queried type;
+- its recorded type is still declared somewhere in the project and inherits from the queried type.
+
+Any other unreadable record is left out, so a stale bean elsewhere does not turn a question about a healthy type into `INDETERMINATE`. `unresolvedCount` counts the records that could answer and could not be decided. `model.limitations` holds what the model cannot promise as a whole, plus the limitations of those records and of the returned candidates — never the limitations of unrelated beans.
 
 | Mode / shape | 0 candidates | 1 candidate | Several |
 |---|---|---|---|
@@ -124,12 +171,14 @@ A type search returns **every** compatible bean: `@Primary` does not shorten an 
   "status": "OK",
   "mode": "LOOKUP",
   "model": {
-    "source": "STATIC",
-    "precision": "MODULE_ESTIMATE",
+    "source": "NATIVE_SNAPSHOT",
+    "precision": "SELECTED_SNAPSHOT",
     "application": "com.example.OrdersApplication",
     "module": "orders-service.main",
+    "contextId": "orders-service",
+    "snapshotImportedAt": "2026-10-01T18:42:07.412Z",
     "limitations": [
-      "STATIC_CONTEXT_APPROXIMATE"
+      "NATIVE_SNAPSHOT_NOT_LIVE"
     ]
   },
   "revision": "3f9c1b2e4d8a7c60",
@@ -156,7 +205,7 @@ A type search returns **every** compatible bean: `@Primary` does not shorten an 
 }
 ```
 
-`name` is the canonical name and `matchedName` the one you asked by. `kind` is one of `COMPONENT`, `BEAN_METHOD`, `REGISTERED`, `LIBRARY`, `UNKNOWN`. A library declaration carries `sourceUrl` instead of `filePath`; a bean with no declaration at all keeps its row without the `declaration` field.
+`name` is the canonical name and `matchedName` the one you asked by. `kind` is one of `COMPONENT`, `BEAN_METHOD`, `REGISTERED`, `LIBRARY`, `UNKNOWN`. A library declaration carries `sourceUrl` instead of `filePath`; a bean with no declaration at all keeps its row without the `declaration` field. The answer is `COMPLETE` even if the recorded context holds stale beans of unrelated types: only `NATIVE_SNAPSHOT_NOT_LIVE` remains in `model.limitations`.
 </details>
 
 <details>
@@ -215,12 +264,12 @@ Read the two halves together: there is no bean, **and** the parameter does not n
 
 **A deployed URL can be pasted as is.** A URL copied from a browser, a log line or a curl — `https://shop.example.com/ctx/api/stores/42/orders/7/items?page=2` — is reduced to its request path: the scheme, host, query and fragment are ignored.
 
-**Matches across all endpoint types:** Spring MVC, WebFlux, JAX-RS, HttpExchange, OpenFeign, OpenAPI, message brokers (Kafka/RabbitMQ listeners), and event listeners.
+**Matches across all endpoint types:** Spring MVC, WebFlux, JAX-RS, HttpExchange, OpenFeign, OpenAPI, message brokers (Kafka/RabbitMQ listeners), event listeners, and [Actuator](#actuator-endpoints) — the project's own `@Endpoint` classes and the built-in ones such as `/actuator/health`.
 
 **Returns** `{ totalCount, truncated, endpoints, basePath, assumedPrefix, sharedPrefix, nearestByPrefix }`.
 
 - `endpoints` is ordered by how closely each route answers the URL — an exact path, then one matching it as a pattern, then one merely containing it — and within each group **by path specificity, the way Spring ranks path patterns**: a literal route before a `{template}` one, fewer wildcards first, a `/**` catch-all last. So when routes with different paths match one URL, the first element is the one that dispatches. This is the answer to "`/orders/export` matches both `/orders/{id}` and `/orders/export`, which one runs?".
-- **The order says nothing about handlers that share a path.** Two handlers can map the same verb and path and differ only in `consumes`, `produces`, `headers` or `params` — say a `POST /api/orders/import` taking `application/json` and another taking `multipart/form-data`. Spring then picks one by the request's `Content-Type`, `Accept` or headers, not by position, and the records of this tool carry neither `consumes` nor `produces`, so the two look like a duplicate mapping. Call [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), whose records do carry them, before treating such a pair as a conflict.
+- **The order says nothing about handlers that share a path.** Two handlers can map the same verb and path and differ only in `consumes`, `produces`, `headers` or `params` — say a `POST /api/orders/import` taking `application/json` and another taking `multipart/form-data`. Spring then picks one by the request's `Content-Type`, `Accept` or headers, not by position. Each record carries `consumes` and `produces` when its mapping declares media types, so such a pair reads as two handlers for two media types, not as a duplicate mapping. A record without them declares none and accepts any media type. `headers` and `params` conditions are not reported.
 - `truncated` is `true` when more than 50 routes matched and only the first 50 are listed; narrow the pattern.
 - `fullPath` is the path the application serves. A mapping declared with a configuration placeholder, such as `@RequestMapping("${shop.receipts-path:/r}")`, is reported with the placeholder replaced by its value from the module's configuration files — an active profile over the profile-less file, production over test resources — else by its default; a placeholder with neither stays as written. `pathTemplate` then carries the path as declared. The key is present only when the two differ, so an endpoint without a placeholder keeps its usual shape. The value is read from configuration files, not from a running application, so a profile or an environment variable can still override it at runtime. Placeholders are resolved for annotated controllers and OpenFeign clients, whose paths Spring resolves too; a JAX-RS, `@HttpExchange` or functional route is reported as declared.
 - `line` is the line the handler's **name** is declared on, not the first line of its KDoc or Javadoc — the same line `explyt_trace_spring_call_chain` accepts and reports.
@@ -234,7 +283,7 @@ Read the two halves together: there is no bean, **and** the parameter does not n
   - once a prefix is stripped, declared or guessed, only a whole-path match counts, never a substring — the fragment was cut by the tool, not typed by you;
   - the reading is settled by the path **before** the `httpMethod` filter applies, so a URL that exists only for another verb reports no match instead of dropping one more segment and answering a different URL.
 - **When `endpoints` is empty**, no route answers the URL in any of the three readings. `nearestByPrefix` then lists the existing routes that share the longest leading path with it (in compact form — no `parameters`/`returnType`). It is read the way that shares the most, so a URL carrying a context path still gets its neighbourhood, and `basePath` or `assumedPrefix` names what was stripped for it. `sharedPrefix` names the shared path the way the routes declare it, with their `{templates}` rather than the values from your URL. That is the controller a new route belongs to and the conventions it has to follow, without a second call. A pattern that shares no leading segment with any route gets an empty `nearestByPrefix` and a `null` `sharedPrefix`.
-- Parameters report `required` the way Spring enforces it; see [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract) for the rules.
+- Parameters report `source` and `required` the way Spring binds and enforces them; see [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract) for the rules.
 - **A Kotlin `suspend` handler is reported as declared.** Its compiled method takes one more, last parameter — the coroutine continuation `$completion` — and returns `Object`. Spring supplies the continuation itself and answers with the type the function declares. So `parameters` lists only the declared parameters, and `returnType` is the declared type: `org.springframework.http.ResponseEntity<com.example.api.dto.OrderResponse>` for `suspend fun create(…): ResponseEntity<OrderResponse>`, and `void` for a function returning `Unit`.
 
 <details>
@@ -377,13 +426,11 @@ Lists the HTTP endpoints of **one controller** (`controllerFilter`) or of the wh
 | Argument | Purpose |
 |---|---|
 | `controllerFilter` | Substring match on the controller class name. |
-| `endpointType` | One of `SPRING_MVC` (annotated controllers of Spring MVC and WebFlux alike, and Spring MVC functional routes), `SPRING_WEBFLUX` (WebFlux functional routes), `SPRING_JAX_RS`, `SPRING_HTTP_EXCHANGE`, `SPRING_OPEN_FEIGN` or `ACTUATOR`. The tool description also names `SPRING_BOOT` and `OPENAPI`, but the listing holds HTTP endpoints only, so those two select nothing. |
-
-> **`ACTUATOR` lists the Actuator endpoints declared in project sources only.** An `@Endpoint`, `@WebEndpoint`, `@ControllerEndpoint` or `@RestControllerEndpoint` class of the module or of a module it depends on is listed, one entry per operation, under `management.endpoints.web.base-path` (`/actuator` by default) and its `path-mapping`. Spring Boot's built-in endpoints — `health`, `info`, `metrics`, `prometheus` and the rest — live in the actuator library and are not listed, whatever `management.endpoints.web.exposure.include` says, so `explyt_find_spring_endpoint` does not find `/actuator/health` either. The tool description's "Spring Boot actuator endpoints" means these project endpoints.
+| `endpointType` | One of `SPRING_MVC` (annotated controllers of Spring MVC and WebFlux alike, and Spring MVC functional routes), `SPRING_WEBFLUX` (WebFlux functional routes), `SPRING_JAX_RS`, `SPRING_HTTP_EXCHANGE`, `SPRING_OPEN_FEIGN` or `ACTUATOR` (see [Actuator endpoints](#actuator-endpoints)). Leave it empty for all. |
 | `offset` / `limit` | Page through a large project — `limit` is 500 by default and at most 2000. |
 | `compact` | Omit `parameters` and `returnType` from every entry. |
 
-**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, parameters, return type, file location, endpoint type — no `consumes`/`produces`, see [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint)), `totalCount` (how many matched the filters), `offset` (the index this page starts at), and `truncated` (`true` when more matches remain after this page). Parameters are extracted the same way as in [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), so `required` follows the same rules, and a Kotlin `suspend` handler is reported without its continuation and with its declared return type. `fullPath` has configuration placeholders resolved, and `pathTemplate` carries the declaration only when it differs, exactly as in [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) — in the compact form too. When `truncated` is `true`, either narrow the result with the filters or request the next page with `offset` + the number of endpoints returned.
+**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, parameters, return type, file location, endpoint type, and `consumes`/`produces` when the mapping declares media types — in the compact form too), `totalCount` (how many matched the filters), `offset` (the index this page starts at), and `truncated` (`true` when more matches remain after this page). Two handlers sharing a path and a verb are told apart by `consumes` and `produces`, not by their order. Parameters are extracted the same way as in [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), so `source` and `required` follow the same rules, and a Kotlin `suspend` handler is reported without its continuation and with its declared return type. `fullPath` has configuration placeholders resolved, and `pathTemplate` carries the declaration only when it differs, exactly as in [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) — in the compact form too. When `truncated` is `true`, either narrow the result with the filters or request the next page with `offset` + the number of endpoints returned.
 
 > **Reach for `compact` on the first call.** The `parameters` arrays are the bulk of the payload — on a 136-endpoint project the full form is roughly 120 KB of single-line JSON, which a line-based reader cannot chunk — and the filters cannot help you before you know which controllers exist. `compact` omits `parameters` and `returnType` (**absent**, not empty, so a projection is never mistaken for an endpoint that takes no parameters) and skips computing them, so it is faster as well as smaller. Then call `explyt_get_spring_endpoint_contract` on the handful of endpoints you actually care about.
 
@@ -429,11 +476,11 @@ Lists the HTTP endpoints of **one controller** (`controllerFilter`) or of the wh
 </details>
 
 <details>
-<summary>Example output with <code>compact: true</code></summary>
+<summary>Example output with <code>compact: true</code>, including two handlers that share a path and differ by <code>consumes</code></summary>
 
 ```json
 {
-  "totalCount": 2,
+  "totalCount": 4,
   "offset": 0,
   "truncated": false,
   "endpoints": [
@@ -454,20 +501,89 @@ Lists the HTTP endpoints of **one controller** (`controllerFilter`) or of the wh
       "filePath": "src/main/kotlin/.../OrderController.kt",
       "line": 41,
       "endpointType": "Spring MVC"
+    },
+    {
+      "httpMethods": ["POST"],
+      "fullPath": "/api/stores/{storeId}/orders/import",
+      "controllerClass": "com.example.api.OrderImportController",
+      "methodName": "importJson",
+      "filePath": "src/main/kotlin/.../OrderImportController.kt",
+      "line": 27,
+      "endpointType": "Spring MVC",
+      "consumes": ["application/json"]
+    },
+    {
+      "httpMethods": ["POST"],
+      "fullPath": "/api/stores/{storeId}/orders/import",
+      "controllerClass": "com.example.api.OrderImportController",
+      "methodName": "importCsv",
+      "filePath": "src/main/kotlin/.../OrderImportController.kt",
+      "line": 34,
+      "endpointType": "Spring MVC",
+      "consumes": ["multipart/form-data"]
     }
   ]
 }
 ```
+
+The two `import` handlers are not a duplicate mapping: a request with `Content-Type: application/json` reaches `importJson`, a multipart upload reaches `importCsv`.
+</details>
+
+### Actuator endpoints
+
+The three endpoint tools also cover Spring Boot Actuator endpoints (`endpointType: "Actuator"`, filter value `ACTUATOR`):
+
+- the project's own `@Endpoint`, `@WebEndpoint`, `@ControllerEndpoint` and `@RestControllerEndpoint` classes;
+- **the built-in endpoints** — `health`, `info`, `metrics`, `loggers`, `env` and the rest — found in the actuator libraries of the module, when Spring Boot's endpoint auto-configuration (`EndpointAutoConfiguration`) is on the classpath. Without it Boot registers none of them, so the actuator jar alone lists nothing. A project endpoint that declares the id of a built-in replaces it.
+
+Each operation is one entry, under `management.endpoints.web.base-path` (`/actuator` by default) and its `path-mapping`, and like every other endpoint it can be found under the application's declared base path: with `server.servlet.context-path: /shop`, `https://shop.example.com/shop/actuator/health` resolves with `basePath: "/shop"`. A JMX-only endpoint has no URL and is not listed.
+
+**`exposed` says whether the configuration publishes the endpoint over HTTP.** It is present on Actuator records only, and absent on every other endpoint:
+
+- `EXPOSED` / `NOT_EXPOSED` — decided from `management.endpoints.web.exposure.include` and `exclude` the way Spring Boot does it: an id is exposed when it is included and not excluded, so an exclusion always wins; an empty `include` means the default set, which is `health` alone; `*` matches every id; ids are compared as Boot's `EndpointId` compares them, so `heap-dump` matches `heapdump`. The value may be a YAML list, a comma-separated string or indexed keys.
+- `UNKNOWN` — the configuration holds an item the IDE cannot read, such as a placeholder no configuration file resolves. An id the readable items already decide keeps its answer; the ids they leave open are `UNKNOWN`.
+
+**Nothing is hidden.** Exposure is read from configuration files, and a profile or an environment variable can change it at run time, so an unexposed endpoint is listed and found like any other — read `exposed` instead of concluding that the endpoint does not exist.
+
+<details>
+<summary>Example output of <code>explyt_find_spring_endpoint</code> for <code>/actuator/info</code> with the default exposure</summary>
+
+```json
+{
+  "totalCount": 1,
+  "truncated": false,
+  "endpoints": [
+    {
+      "httpMethods": ["GET"],
+      "fullPath": "/actuator/info",
+      "controllerClass": "org.springframework.boot.actuate.info.InfoEndpoint",
+      "methodName": "info",
+      "filePath": "/home/dev/.m2/repository/org/springframework/boot/spring-boot-actuator/4.1.0/spring-boot-actuator-4.1.0.jar!/org/springframework/boot/actuate/info/InfoEndpoint.class",
+      "line": 22,
+      "parameters": [],
+      "returnType": "java.util.Map<java.lang.String,java.lang.Object>",
+      "endpointType": "Actuator",
+      "exposed": "NOT_EXPOSED"
+    }
+  ],
+  "basePath": null,
+  "assumedPrefix": null,
+  "sharedPrefix": null,
+  "nearestByPrefix": []
+}
+```
+
+The endpoint exists, but a request to it answers 404 until `info` is added to `management.endpoints.web.exposure.include`. A built-in endpoint is declared in a library, so `filePath` and `line` point into the library — the absolute archive path of its class (or of its sources, when they are attached) — rather than to a project-relative file.
 </details>
 
 ### `explyt_get_spring_endpoint_contract`
-Returns the **full API contract** for one endpoint — ideal for backend/frontend integration work. Includes **every declared handler parameter** with its type, the **response DTO schema recursively expanded up to 3 levels** (each `DtoSchemaJson` has a `className` and `fields`; nested DTOs hang off each field's `nested`), the `produces`/`consumes` media types, and the first service method called from the controller (`serviceCall`).
+Returns the **full API contract** for one endpoint — ideal for backend/frontend integration work. Includes **every declared handler parameter** with its type, the **response schema as Jackson writes it, recursively expanded up to 3 levels** (see [Response schema](#response-schema)), the `produces`/`consumes` media types — always present here, empty when the mapping declares none — and the calls the handler makes on injected project beans (see [Service calls](#service-calls)). An [Actuator](#actuator-endpoints) contract also carries `exposed`.
 
 Each parameter carries a `source` saying what binds it:
 
 | `source` | Bound by | `name` and `required` |
 |---|---|---|
-| `PATH`, `QUERY`, `PART`, `BODY`, `HEADER`, `COOKIE`, `MODEL` | The matching Spring annotation. `PART` is a multipart part: a `@RequestPart`, or a `@RequestParam` of a `MultipartFile` or `Part` type in a Spring MVC application. | `name` is the **wire** name, not the Java one — `@CookieValue("sid") String sessionId` is reported as `sid`. `required` is what the annotation declares, except for a `@RequestParam` (`QUERY`, or `PART` for a multipart value) and a `@RequestHeader` (`HEADER`): there it is `false` whenever Spring accepts a request without the value — a `defaultValue` (whatever `required` says), an `Optional`, a `@Nullable` parameter, a Kotlin nullable type or a Kotlin default value. `defaultValue` carries the declared default, `null` when there is none. |
+| `PATH`, `QUERY`, `PART`, `BODY`, `HEADER`, `COOKIE`, `MODEL` | The matching Spring annotation. `PART` is a multipart part: a `@RequestPart`, or a `@RequestParam` of a `MultipartFile` or `Part` type in a servlet application. | `name` is the **wire** name, not the Java one — `@CookieValue("sid") String sessionId` is reported as `sid`. `required` is what the annotation declares, except for a `@RequestParam` (`QUERY`, or `PART` for a multipart value) and a `@RequestHeader` (`HEADER`): there it is `false` whenever Spring accepts a request without the value — a `defaultValue` (whatever `required` says), an `Optional`, a `@Nullable` parameter, a Kotlin nullable type or a Kotlin default value. `defaultValue` carries the declared default, `null` when there is none. |
 | `FRAMEWORK` | The container — `WebRequest`, `Principal`, `Locale`, `Errors`, servlet types, … | `required` is `null`. |
 | `UNKNOWN` | Something the tool cannot identify, usually a project-local `HandlerMethodArgumentResolver`. | `required` is `null`. |
 
@@ -477,13 +593,64 @@ Each parameter carries a `source` saying what binds it:
 
 `required` is `null` wherever nothing declares it, rather than defaulting to a plausible-looking `true` or `false`.
 
+**Servlet or reactive is decided the way Spring Boot decides it.** A `@RequestParam MultipartFile file` binds a multipart part only in a servlet application, so `PART` depends on the web stack. A module is a servlet application whenever `DispatcherServlet` is on its classpath — also when WebFlux is there too, as it often is only for `WebClient` — which is the order of Boot's `WebApplicationType.deduce()`. Only `DispatcherHandler` without `DispatcherServlet` makes it reactive, and there the same parameter is `QUERY`. The `spring.main.web-application-type` property is not read.
+
 A **Kotlin `suspend` handler** is read through its declaration: the coroutine continuation `$completion`, which the compiled method takes as one more parameter and which Spring supplies itself, is not listed, and `returnType` and `responseSchema` describe the type the function declares instead of `Object` — `void` for `Unit`.
 
 > **Why `required` follows Spring rather than the attribute.** `@RequestParam(required = true, defaultValue = "7d")` reads as mandatory, but Spring fills in `7d` and never rejects the request. A client or an OpenAPI description generated from `required: true` would make a caller send a value the endpoint does not need.
 
 **Returns** the same `{ totalCount, truncated, endpoints, basePath, assumedPrefix, sharedPrefix, nearestByPrefix }` object as `explyt_find_spring_endpoint`, with a contract in place of each endpoint. A deployed URL is read the same three ways, so the URL of a failing request can be inspected as it was sent: `basePath` names a context path the configuration declares, `assumedPrefix` a guessed one. `fullPath` and `pathTemplate` follow the same rules too. If several routes match, the most specific path comes first; handlers that share a path and differ only in `consumes`/`produces` are told apart by the `consumes` and `produces` of each record, and the request's `Content-Type` and `Accept` decide between them. If none match, `nearestByPrefix` names the routes around the pattern.
 
-`contractStatus` is `COMPLETE` when a handler method declares the endpoint, and `PARTIAL` for a functional route (`coRouter`, `router`, `RouterFunctions.route`) or an endpoint declared in an OpenAPI document, which have no handler signature. A `PARTIAL` contract reports what the declaration states — the path, the verb, the declaring element and the path variables its URL template names — and `contractUnavailableReason` says where the rest has to be read. Its empty `parameters` mean "not declared here", never "the endpoint takes nothing".
+`contractStatus` is `COMPLETE` when a handler method declares the endpoint, and `PARTIAL` for a functional route (`coRouter`, `router`, `RouterFunctions.route`) or an endpoint declared in an OpenAPI document, which have no handler signature. A `PARTIAL` contract reports what the declaration states — the path, the verb, the declaring element, the handler function it delegates to (as the one entry of `serviceCalls`) and the path variables its URL template names — and `contractUnavailableReason` says where the rest has to be read. Its empty `parameters` mean "not declared here", never "the endpoint takes nothing".
+
+#### Response schema
+
+`responseSchema` describes the value **as Jackson writes it to the wire**, not as the class stores it. A client generated from the stored fields would expect the wrong shape.
+
+- A DTO is `{ className, fields }`, and each field is `{ name, type, nullable, nested }`, with `nested` the field's own schema up to the depth limit.
+- `transient` fields, `@JsonIgnore` members and fields declared by a `java.*` class are left out: Jackson does not write them.
+- A member renamed with `@JsonProperty("order_id")` is listed under that wire name, and `declaredName` carries the name it is declared with. The key is present only when the two differ. The annotation is read from the Java field, a Kotlin `@get:` getter, or the constructor parameter that declares a Kotlin property.
+- **An enum has no `fields`**, because Jackson writes it as a value, not as an object:
+  - without annotations, `enumValues` lists what is written for each constant — its name, or the value of a `@JsonProperty` on that constant;
+  - with a `@JsonValue` method, field or Kotlin property, `jsonValue` names that member and `valueType` its type. The values are computed in code, so `enumValues` is deliberately absent rather than guessed.
+- Collection, `Optional`, `ResponseEntity` and other JDK, Kotlin and Spring wrapper types are described by their first type argument, which is what the client receives.
+
+<details>
+<summary>Example <code>responseSchema</code> with a renamed field and two enums</summary>
+
+```kotlin
+enum class OrderStatus { PAID, SHIPPED, @JsonProperty("on_hold") ON_HOLD }
+
+enum class Channel(@get:JsonValue val wireName: String) { WEB("web"), STORE("in-store") }
+
+data class OrderSummary(
+    @JsonProperty("order_id") val orderId: Long,
+    val status: OrderStatus,
+    val channel: Channel,
+)
+```
+
+```json
+{
+  "className": "com.example.api.dto.OrderSummary",
+  "fields": [
+    { "name": "order_id", "declaredName": "orderId", "type": "long", "nullable": false, "nested": null },
+    { "name": "status", "type": "com.example.api.dto.OrderStatus", "nullable": false,
+      "nested": { "className": "com.example.api.dto.OrderStatus", "enumValues": ["PAID", "SHIPPED", "on_hold"] } },
+    { "name": "channel", "type": "com.example.api.dto.Channel", "nullable": false,
+      "nested": { "className": "com.example.api.dto.Channel", "jsonValue": "wireName", "valueType": "java.lang.String" } }
+  ]
+}
+```
+
+On the wire, `status` is `"PAID"`, `"SHIPPED"` or `"on_hold"`, and `channel` is `"web"` or `"in-store"`. Those last two values are computed by `wireName`, so the schema names the member instead of listing them.
+</details>
+
+#### Service calls
+
+`serviceCalls` lists **every call the handler makes on an injected project bean, in source order**, one entry per callee and call line. Each entry has the `target` method, the `filePath` and `line` of the target's declaration, and `callLine`, the line of the call in the handler. Calls into the JDK, Kotlin and Spring are never listed. A handler commonly resolves a tenant, checks access or normalises an argument through another bean before it calls the service, so the list shows all of them in the order they happen.
+
+`serviceCall` is the first entry of `serviceCalls`, kept for callers that read only it. It is often such a guard or resolver rather than the service that handles the request. To follow a request through the layers — including the calls the service makes in turn — call [`explyt_trace_spring_call_chain`](#explyt_trace_spring_call_chain) on the handler.
 
 <details>
 <summary>Example output (abridged)</summary>
@@ -519,7 +686,11 @@ A **Kotlin `suspend` handler** is read through its declaration: the coroutine co
       },
       "produces": ["application/json"],
       "consumes": ["application/json"],
-      "serviceCall": { "target": "com.example.service.OrderService.createOrder", "filePath": "src/main/kotlin/.../OrderService.kt", "line": 88 },
+      "serviceCall": { "target": "com.example.service.StoreResolver.resolve", "filePath": "src/main/kotlin/.../StoreResolver.kt", "line": 17, "callLine": 44 },
+      "serviceCalls": [
+        { "target": "com.example.service.StoreResolver.resolve", "filePath": "src/main/kotlin/.../StoreResolver.kt", "line": 17, "callLine": 44 },
+        { "target": "com.example.service.OrderService.createOrder", "filePath": "src/main/kotlin/.../OrderService.kt", "line": 88, "callLine": 45 }
+      ],
       "endpointType": "Spring MVC",
       "contractStatus": "COMPLETE",
       "contractUnavailableReason": null
@@ -823,8 +994,12 @@ Imperatives bound to a **moment** bind far harder. Paste this into your `CLAUDE.
   the ones that mock an interface; the handler's `testUrlReferences` lists the tests that call it by URL. Continue a truncated page with `offset` = `nextOffset` and `expectedRevision` =
   `revision`.
 - Before writing a client, a test or a frontend call against an endpoint, run `explyt_get_spring_endpoint_contract`.
-  Two handlers on one path and verb that differ only in `consumes`/`produces` are not a duplicate: compare their
-  `consumes` and `produces` there before "fixing" the mapping.
+  Two handlers on one path and verb that differ only in `consumes`/`produces` are not a duplicate: compare the
+  `consumes` and `produces` each record carries before "fixing" the mapping. Read `responseSchema` as the JSON the
+  client receives, and `serviceCalls` — not `serviceCall` alone — for the beans the handler calls.
+- An Actuator endpoint such as `/actuator/health` is found like any other route; its `exposed` says whether the
+  configuration publishes it over HTTP. `NOT_EXPOSED` means "add it to `management.endpoints.web.exposure.include`",
+  not "it does not exist".
 - Before writing a query, a migration or a DTO, run `explyt_get_spring_data_entities` with `packageFilter` to
   list the entities, then call it again with `className` and `includeDetails: true` for the one you are
   touching — the listing deliberately carries no columns, and an absent `fields` key does not mean the
@@ -835,7 +1010,8 @@ Imperatives bound to a **moment** bind far harder. Paste this into your `CLAUDE.
   `explyt_find_spring_bean` — by `typeFqn`/`beanName`, or by `filePath`+`line` for that injection point. It reports
   `required` and `hasDefaultValue` separately from the candidates, which is what answers "will this parameter be
   satisfied?". `NONE` means "not in this model", `INDETERMINATE` means "not established" — neither means the
-  declaration does not exist.
+  declaration does not exist. When the answer comes from a recorded context (`model.source: NATIVE_SNAPSHOT`) and
+  the code changed after `model.snapshotImportedAt`, ask again with `source=STATIC`.
 - When briefing a subagent about Spring code, tell it to prefer the `explyt_*` tools. A brief that says
   "read the files and quote file:line" steers it to grep even when the tools are connected.
 ```

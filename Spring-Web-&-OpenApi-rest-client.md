@@ -27,6 +27,17 @@ The generated OpenAPI describes the paths and servers the running application an
 
 The same resolved paths are shown in the [Explyt Endpoints](Usage#explyt-endpoints) tool window and by the [MCP tools](MCP-Tools), URL navigation from MockMvc and WebClient calls reaches controllers declared this way, and [test requests](#test-requests-count-as-endpoint-usages) to them count as usages; the same base path is offered by the `.http` URL completion ([Rest Client RFC 7230](Rest-Client-RFC-7230)). Placeholders are resolved in Spring MVC and WebFlux `@RequestMapping` paths and in OpenFeign clients, whose paths Spring resolves too; JAX-RS `@Path` and `@HttpExchange` paths are used as written.
 
+## Actuator endpoints are endpoints too
+
+Spring Boot's built-in Actuator endpoints — `health`, `info`, `metrics`, `loggers`, `env` and the rest — are part of the same endpoint model as your controllers whenever Boot's endpoint auto-configuration is on the classpath, next to the project's own `@Endpoint` classes. A project endpoint that declares a built-in id replaces the built-in one, as it does in Boot. Each operation is listed under `management.endpoints.web.base-path` (`/actuator` by default) with its `path-mapping`, so `/actuator/health` shows up in the [Explyt Endpoints](Usage#explyt-endpoints) tool window, a MockMvc or WebClient URL pointing at it navigates to the endpoint class, and the [MCP endpoint tools](MCP-Tools#actuator-endpoints) find it, also under a declared context path.
+
+Which of them answer over HTTP is decided by `management.endpoints.web.exposure.include` and `exclude`, read the way Boot reads them: an exclusion always wins, an empty `include` means `health` alone, `*` means every endpoint, and `heap-dump` matches `heapdump`. The result is shown, never used to hide anything:
+
+- the tool window lists an endpoint the configuration does not publish in grey, with the note *not exposed over HTTP*, and one that depends on a value it cannot read, such as an unresolved placeholder, with *exposure unknown*;
+- the MCP tools report the same fact as `exposed`.
+
+A profile or an environment variable can change exposure when the application runs, which is why an unexposed endpoint stays listed.
+
 ## Kotlin `suspend` handlers
 
 A Kotlin `suspend` function compiles to a method with one more, last parameter — the coroutine continuation — and the return type `Object`. Spring supplies the continuation itself and answers with the type the function declares, and so does the plugin:
