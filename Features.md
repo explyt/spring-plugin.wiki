@@ -58,7 +58,7 @@ See [Native Context Mode](Native-Context-Mode) for how this works.
 - **Proxy method usage** — warns about incorrect proxy-method use when `proxyBeanMethods = false`.
 - **Resource reference validation** — file/classpath references in annotations like `@Value`.
 - **AOP self-invocation** — alerts when AOP-advised methods are called within the same class.
-- **Meta-annotation checks** — ensures custom meta-annotations have correct settings.
+- **Meta-annotation retention** — a custom annotation used as a Spring meta-annotation must be retained at runtime, or Spring never sees it ("Spring meta-annotation retention policy"). A Kotlin annotation class counts as runtime-retained with `@Retention(AnnotationRetention.RUNTIME)` or with no `@Retention` at all, the Kotlin default; one meta-annotated by another Kotlin annotation is checked through it, as in Java.
 
 **Completion & navigation**
 - Property files — relaxed binding and nested properties.
@@ -71,6 +71,8 @@ See [Native Context Mode](Native-Context-Mode) for how this works.
 - Multi-context support, library beans DI, and SPI bean navigation/line markers.
 - Search Everywhere **Beans** tab; **Mark directory as Spring Application Property Folder**.
 - One-click converter between `.properties` and `.yml`.
+- **Spellchecking in configuration files** — in Spring `.yml` and `.properties` files, the key segments the configuration model declares (a property, a group leading to properties, or a member reached below a list index) are not spellchecked, so `spring.security.oauth2.resourceserver` is not offered a "fix" that breaks the binding. Keys the application invents, and misspelled ones, still are; other YAML and properties files are untouched.
+- **YAML value types in configuration files** — the bundled YAML check that compares the scalar types of one key across list items (`enabled: true` next to `enabled: "${FLAG:false}"`) is suppressed in Spring configuration files, because Spring converts both to the declared type. Each value is still validated against its property type.
 
 ## Spring Web enhancements
 
