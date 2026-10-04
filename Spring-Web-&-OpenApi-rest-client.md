@@ -29,14 +29,19 @@ The same resolved paths are shown in the [Explyt Endpoints](Usage#explyt-endpoin
 
 ## Actuator endpoints are endpoints too
 
-Spring Boot's built-in Actuator endpoints — `health`, `info`, `metrics`, `loggers`, `env` and the rest — are part of the same endpoint model as your controllers whenever Boot's endpoint auto-configuration is on the classpath, next to the project's own `@Endpoint` classes. A project endpoint that declares a built-in id replaces the built-in one, as it does in Boot. Each operation is listed under `management.endpoints.web.base-path` (`/actuator` by default) with its `path-mapping`, so `/actuator/health` shows up in the [Explyt Endpoints](Usage#explyt-endpoints) tool window, a MockMvc or WebClient URL pointing at it navigates to the endpoint class, and the [MCP endpoint tools](MCP-Tools#actuator-endpoints) find it, also under a declared context path.
+Spring Boot's built-in Actuator endpoints — `health`, `info`, `metrics`, `loggers`, `env` and the rest — are part of the same endpoint model as your controllers whenever Boot's endpoint auto-configuration is on the classpath, next to the project's own `@Endpoint` classes. A project endpoint that declares a built-in id replaces the built-in one, as it does in Boot. They belong to the application that starts them: built-in endpoints are listed once per module declaring a `@SpringBootApplication`, under that module's configuration, and an `@Endpoint` declared in a library module is listed by the application that reaches it. An `@RestControllerEndpoint` or `@ControllerEndpoint` lists each `@GetMapping`/`@RequestMapping` method as its own operation with its own verbs, and an endpoint declaring no operation stays listed without a verb. Each operation is listed under `management.endpoints.web.base-path` (`/actuator` by default) with its `path-mapping`, so `/actuator/health` shows up in the [Explyt Endpoints](Usage#explyt-endpoints) tool window and the [MCP endpoint tools](MCP-Tools#actuator-endpoints) find it, also under a declared context path. A MockMvc or WebClient URL string pointing at an Actuator endpoint is not linked to it: URL navigation reaches annotated controllers and functional routes only.
 
-Which of them answer over HTTP is decided by `management.endpoints.web.exposure.include` and `exclude`, read the way Boot reads them: an exclusion always wins, an empty `include` means `health` alone, `*` means every endpoint, and `heap-dump` matches `heapdump`. The result is shown, never used to hide anything:
+Boot serves an operation only when two independent conditions hold, and both are read from the configuration:
 
-- the tool window lists an endpoint the configuration does not publish in grey, with the note *not exposed over HTTP*, and one that depends on a value it cannot read, such as an unresolved placeholder, with *exposure unknown*;
-- the MCP tools report the same fact as `exposed`.
+- **exposure** — `management.endpoints.web.exposure.include` and `exclude`, read the way Boot reads them: an exclusion always wins, an empty `include` means `health` alone, `*` means every endpoint, and `heap-dump` matches `heapdump`;
+- **access** — `management.endpoint.<id>.access`, else `management.endpoints.access.default`, else the endpoint's declared default, capped by `management.endpoints.access.max-permitted`; the legacy `enabled` keys are read too. `shutdown` and `heapdump` declare no access, so they answer 404 even when `exposure.include: "*"` exposes them, and under `read-only` access a write or delete operation is not served.
 
-A profile or an environment variable can change exposure when the application runs, which is why an unexposed endpoint stays listed.
+The result is shown, never used to hide anything:
+
+- the tool window lists an operation the configuration does not publish in grey, with the note *not exposed over HTTP*, one without access with *access none*, and one that depends on a value it cannot read, such as an unresolved placeholder, with *exposure unknown* or *access unknown*;
+- the MCP tools report the same facts as `exposed` and `access`.
+
+A profile or an environment variable can change exposure and access when the application runs, which is why such an endpoint stays listed.
 
 ## Kotlin `suspend` handlers
 
@@ -53,14 +58,16 @@ The endpoint gutter's **Navigate To Endpoint Usage** lists the tests that send a
 | Client | Counts when the URL names | HTTP method read from |
 |---|---|---|
 | **MockMvc** request builders (`get`, `post`, …, `request`), with a String or `URI` URL | **any host**: MockMvc dispatches inside the JVM to the controller under test, and the host only becomes the request's server name and `Host` header — a multi-tenant or multi-brand test sets it on purpose | the builder method, or its `HttpMethod` argument |
-| **WebTestClient** `uri(…)` | this machine only | the call it is made on: `get()`, `post()`, `method(HttpMethod.X)` |
+| **WebTestClient** `uri(…)`, with a String, a `URI` or a `UriBuilder` lambda | this machine only | the call it is made on: `get()`, `post()`, `method(HttpMethod.X)` |
 | **`java.net.http`** `HttpRequest.newBuilder(URI)` and `HttpRequest.Builder.uri(URI)` | this machine only | the builder chain — `.POST(…)`, `.DELETE()`, … — and GET when the chain is built with `build()` without naming one |
-| **`RestClient`** `uri(…)` | this machine only | the call it is made on: `get()`, `post()`, `method(HttpMethod.X)` |
+| **`RestClient`** `uri(…)`, with a String, a `URI` or a `UriBuilder` lambda | this machine only | the call it is made on: `get()`, `post()`, `method(HttpMethod.X)` |
 | **`RestTemplate`**, **`TestRestTemplate`**, any `RestOperations` | this machine only | the method name — `getForObject`, `postForEntity`, `put`, `delete`, … — or the `HttpMethod` argument of `exchange` and `execute` |
 
 "This machine" is a relative path, or an absolute URL naming `localhost`, `127.0.0.1`, `0.0.0.0` or `[::1]`, with any port — the `http://localhost:$port/…` of a `@SpringBootTest(webEnvironment = RANDOM_PORT)` test. A real client calling another host calls another service, not the project. WebTestClient follows the same rule because whether it is bound to a controller or to a running server is decided where the client is built — usually an injected field — not in the expression that sends the request.
 
 A path under the base path the application declares counts too. The URL may be written as a constant, a Kotlin string template (`"/api/orders/$id"`, `"${base}/orders"`), a Java concatenation (`"/api/orders/" + id`), `URI.create(…)` or `new URI(…)`; every part known only at run time counts as one path segment, so `"/api/orders/$id"` reaches `/api/orders/{orderId}` but not `/api/orders/{orderId}/items`. A URL assembled inside the test's own helper from a parameter — `"http://localhost:$port$path"` — is not found.
+
+A `UriBuilder` lambda — `webTestClient.get().uri { it.path("/api/orders/status").queryParam("id", id).build() }`, or the same `uri(Function<UriBuilder, URI>)` of a `RestClient` — counts too. Its path is composed from the `path`, `pathSegment` and `replacePath` calls on the builder, in order; the query takes no part in dispatching and is ignored, and a lambda that names no path addresses no endpoint.
 
 ## Generate OpenAPI doc from Spring Web controllers/methods
 

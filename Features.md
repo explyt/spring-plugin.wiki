@@ -27,7 +27,7 @@ The complete Explyt Spring feature list. For the headline summary, see the [READ
 ## Tool windows
 
 - **Explyt Spring** — load real bean metadata, browse contexts, navigate beans, view aspects, and open **Bean Analyzer**. Entry point for native context mode.
-- **Explyt Endpoints** — view and navigate endpoints for MVC/WebFlux, router functions, and message brokers (Kafka/RabbitMQ listeners).
+- **Explyt Endpoints** — view and navigate endpoints for MVC/WebFlux, router functions, message brokers (Kafka/RabbitMQ listeners) and Spring Boot Actuator.
 
 Walkthroughs and demos: [Usage](Usage) · [Videos](Videos).
 
@@ -43,6 +43,7 @@ Walkthroughs and demos: [Usage](Usage) · [Videos](Videos).
 ## Bean detection & context analysis
 
 - Detects beans via annotations, factory methods, and conditional logic (`@Conditional`, profiles, complex scans).
+- Follows a scan into a dependency module: when `scanBasePackageClasses` (or a scan root) reaches a configuration in a module the application depends on, the components that configuration's own `@ComponentScan` adds are part of the application — for the autowiring inspection, the bean gutters, Search Everywhere and the MCP bean tools. Only scans of configurations the application itself reaches count; a library's own `@SpringBootApplication` root stays with that other application.
 - Native context mode eliminates many false positives by using real Spring logic.
 - Supports projects with **multiple application contexts**.
 - Autowiring/inspections also consider **library beans** (from dependencies), not only project sources.
@@ -76,10 +77,10 @@ See [Native Context Mode](Native-Context-Mode) for how this works.
 
 ## Spring Web enhancements
 
-- **Endpoints tool window** for Spring MVC, WebFlux, router functions, Kotlin `coRouter`, message brokers (`@KafkaListener`, `@RabbitListener`) and Spring Boot Actuator — the project's `@Endpoint` classes and the built-in `health`, `info`, `metrics` and the rest. An Actuator endpoint that `management.endpoints.web.exposure` does not publish is still listed, in grey with *not exposed over HTTP*. Its search accepts a path or a URL pasted from a browser, a log line or a curl: `/api/stores/42/orders` finds `/api/stores/{storeId}/orders`, and the scheme, host, query, the declared base path and — failing that — a leading prefix only the deployment knows are ignored.
+- **Endpoints tool window** for Spring MVC, WebFlux, router functions, Kotlin `coRouter`, message brokers (`@KafkaListener`, `@RabbitListener`) and Spring Boot Actuator — the project's `@Endpoint` classes and the built-in `health`, `info`, `metrics` and the rest, once per Spring Boot application. The annotated controllers of a WebFlux application are grouped under WebFlux; a classpath with both stacks runs, and is shown as, Spring MVC. An Actuator controller endpoint (`@RestControllerEndpoint`) lists each mapping method with its verbs, and an endpoint that names no verb — including a controller's bare `@RequestMapping` — stays listed as one row. An Actuator endpoint that `management.endpoints.web.exposure` does not publish is still listed, in grey with *not exposed over HTTP*, and so is one the configuration grants no access to, with *access none*. Its search accepts a path or a URL pasted from a browser, a log line or a curl: `/api/stores/42/orders` finds `/api/stores/{storeId}/orders`, and the scheme, host, query, the declared base path and — failing that — a leading prefix only the deployment knows are ignored.
 - **Resolved mapping paths** — a property placeholder in a Spring MVC or OpenFeign mapping (`@RequestMapping("${shop.receipts-path:/r}")`) is resolved from the module's configuration, else from its default, for the tool window, Swagger UI, the generated OpenAPI and the MCP tools, and for URL navigation to controllers. JAX-RS `@Path` and `@HttpExchange` paths are shown as written, because Spring does not resolve them either without extra configuration.
 - **Inspections** — duplicate endpoint detection; controller checks (missing `@PathVariable`, unsupported signatures); OpenAPI validation (JSON/YAML, `$ref` navigation, version compatibility).
-- **Completion & navigation** — WebClient/WebTestClient, Router Functions (`RouterFunctions`, `coRouter`), MockMvc multipart handling. A URL string in a MockMvc, WebClient or WebTestClient call navigates to its handler when it is relative, absolute against this machine (`http://localhost:8080/api/orders`) or written under the base path the application declares; a URL naming another host belongs to another service and stays unresolved. **Navigate To Endpoint Usage** on an endpoint's gutter lists the tests that call it: MockMvc requests to any host, and WebTestClient, `java.net.http`, `RestTemplate`, `TestRestTemplate` and `RestClient` requests to this machine, with URLs built from templates, concatenation or `URI.create(…)` — see [test requests](Spring-Web-&-OpenApi-rest-client#test-requests-count-as-endpoint-usages).
+- **Completion & navigation** — WebClient/WebTestClient, Router Functions (`RouterFunctions`, `coRouter`), MockMvc multipart handling. A URL string in a MockMvc, WebClient or WebTestClient call navigates to its handler when it is relative, absolute against this machine (`http://localhost:8080/api/orders`) or written under the base path the application declares; a URL naming another host belongs to another service and stays unresolved. **Navigate To Endpoint Usage** on an endpoint's gutter lists the tests that call it: MockMvc requests to any host, and WebTestClient, `java.net.http`, `RestTemplate`, `TestRestTemplate` and `RestClient` requests to this machine, with URLs built from templates, concatenation, `URI.create(…)` or a `UriBuilder` lambda (`uri { it.path("/api/orders").build() }`) — see [test requests](Spring-Web-&-OpenApi-rest-client#test-requests-count-as-endpoint-usages).
 - **Line markers** for controller methods and router functions.
 
 ## HTTP client
@@ -135,7 +136,7 @@ Optional integration with the Explyt AI platform for Spring tasks inside the IDE
 
 ## MCP Server tools
 
-7 Spring-aware MCP tools for agentic AI clients on the bundled JetBrains MCP Server (IDEA 2025.2+). Full reference: [MCP Tools](MCP-Tools).
+8 Spring-aware MCP tools for agentic AI clients on the bundled JetBrains MCP Server (IDEA 2025.2+). Full reference: [MCP Tools](MCP-Tools).
 
 ## Kotlin support
 
