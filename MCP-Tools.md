@@ -557,7 +557,11 @@ The three endpoint tools also cover Spring Boot Actuator endpoints (`endpointTyp
 
 - built-in endpoints are listed by the modules that declare a `@SpringBootApplication` of their own, under that module's configuration — a library module that merely has the Actuator jar lists none of them;
 - a project `@Endpoint` declared in a library module is listed by each application that reaches it, under that application's configuration; the library lists it itself only when no application depends on it;
-- two applications reaching the same endpoint give two records, one per application, each with its own `exposed` and `access`.
+- two applications reaching the same endpoint give two records, one per application, each with its own `exposed` and `access`;
+- every Actuator record names its owner in `application`, the fully-qualified name of the `@SpringBootApplication` whose context lists it (other endpoints have no such key);
+- a test source set that declares a `@SpringBootApplication` of its own — a nested test configuration, say — gets its own copy of each built-in endpoint. That copy carries `testSource: true` and follows the production copy in `explyt_find_spring_endpoint`, `explyt_get_spring_http_endpoints` and `explyt_get_spring_endpoint_contract`.
+
+> "An Actuator endpoint names in 'application' the application whose context lists it; a copy listed by an application declared in test sources carries 'testSource': true and follows the production copy."
 
 Each operation is one entry, under `management.endpoints.web.base-path` (`/actuator` by default) and its `path-mapping`, and like every other endpoint it can be found under the application's declared base path: with `server.servlet.context-path: /shop`, `https://shop.example.com/shop/actuator/health` resolves with `basePath: "/shop"`. A JMX-only endpoint has no URL and is not listed.
 
@@ -708,7 +712,13 @@ data class OrderSummary(
 
 #### Service calls
 
-`serviceCalls` lists **every call the handler makes on an injected project bean, in source order**, one entry per callee and call line. Each entry has the `target` method, the `filePath` and `line` of the target's declaration, and `callLine`, the line of the call in the handler. Calls into the JDK, Kotlin and Spring libraries are never listed. **Project code is decided by where the callee is declared, not by its package:** a method declared in the project's sources is listed whatever its package, so a project under `org.springframework.` keeps its service calls, while a method a library declares — `toString`, or one a Spring Data repository inherits — is not. A handler commonly resolves a tenant, checks access or normalises an argument through another bean before it calls the service, so the list shows all of them in the order they happen.
+`serviceCalls` lists **every call the handler makes on an injected project bean, in source order**, one entry per callee and call line. Each entry has the `target` method, the `filePath` and `line` of the target's declaration, and `callLine`, the line of the call in the handler. Calls into the JDK, Kotlin and Spring libraries are never listed. **Project code is decided by where the callee is declared, not by its package:** a method declared in the project's sources is listed whatever its package, so a project under `org.springframework.` keeps its service calls, while a method a library declares on a type of its own, such as `toString`, is not. A handler commonly resolves a tenant, checks access or normalises an argument through another bean before it calls the service, so the list shows all of them in the order they happen.
+
+- **A repository method the bean's interface inherits is listed**, named after the bean's type — `OwnerRepository.save` for a `save` that `OwnerRepository` inherits from `CrudRepository`. Its declaration lives in the Spring Data jar, so the entry has `filePath: null` and names the jar in `library`.
+- **Calls made inside the handler's own helper methods are listed** where the helper makes them, in source order, so a handler that delegates to a private method of its controller does not hide its service calls.
+- **A call the IDE cannot resolve is still listed** — its library jar is not downloaded, or the method does not exist. It carries `resolved: false`, a `target` named after the declared type of the injected bean, and null `filePath` and `line`; the key is absent on every resolved call.
+
+> "…a repository method the bean's interface inherits, named after the bean's type like 'OwnerRepository.save', and a call made inside the handler's own helper methods, listed where the helper makes it - in source order… A call on an injected bean whose method the IDE cannot resolve - a missing jar or a method that does not exist - is still listed, with 'resolved': false, a 'target' named after the declared type of the bean and null 'filePath' and 'line'; the key is absent on every resolved call."
 
 `serviceCall` is the first entry of `serviceCalls`, kept for callers that read only it. It is often such a guard or resolver rather than the service that handles the request. To follow a request through the layers — including the calls the service makes in turn — call [`explyt_trace_spring_call_chain`](#explyt_trace_spring_call_chain) on the handler.
 
