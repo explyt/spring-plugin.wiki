@@ -207,7 +207,7 @@ A type search returns **every** compatible bean: `@Primary` does not shorten an 
 }
 ```
 
-`name` is the canonical name and `matchedName` the one you asked by. `kind` is one of `COMPONENT`, `BEAN_METHOD`, `REGISTERED`, `LIBRARY`, `UNKNOWN`. A library declaration carries `sourceUrl` instead of `filePath`; a bean with no declaration at all keeps its row without the `declaration` field. The answer is `COMPLETE` even if the recorded context holds stale beans of unrelated types: only `NATIVE_SNAPSHOT_NOT_LIVE` remains in `model.limitations`.
+`name` is the canonical name and `matchedName` the one you asked by. `kind` is one of `COMPONENT`, `BEAN_METHOD`, `REGISTERED`, `LIBRARY`, `UNKNOWN`. A library declaration has `filePath: null` and names its jar in `library` (the former `sourceUrl` field is removed — no answer carries an absolute path of the machine); a bean with no declaration at all keeps its row without the `declaration` field. The answer is `COMPLETE` even if the recorded context holds stale beans of unrelated types: only `NATIVE_SNAPSHOT_NOT_LIVE` remains in `model.limitations`.
 </details>
 
 <details>
@@ -421,6 +421,8 @@ Read the two halves together: there is no bean, **and** the parameter does not n
 
 **Cost:** ~3–5 exploratory calls today → **1 call**.
 
+**Test-source endpoints and inherited mappings.** An endpoint declared in a test source root (a probe controller in a test) is listed after every production endpoint and carries `testSource: true`; the key is absent otherwise. Two controllers inheriting the same mapping from a common base are both listed, each under its own class. Paths are project-relative; a module outside the project directory gets a `../` path, which every tool also accepts as input.
+
 ### `explyt_get_spring_http_endpoints`
 Lists the HTTP endpoints of **one controller** (`controllerFilter`) or of the whole project.
 
@@ -596,7 +598,8 @@ A legacy `enabled` value reads `true` as `UNRESTRICTED` and `false` as `NONE`; s
       "fullPath": "/actuator/info",
       "controllerClass": "org.springframework.boot.actuate.info.InfoEndpoint",
       "methodName": "info",
-      "filePath": "/home/dev/.m2/repository/org/springframework/boot/spring-boot-actuator/4.1.0/spring-boot-actuator-4.1.0.jar!/org/springframework/boot/actuate/info/InfoEndpoint.class",
+      "filePath": null,
+      "library": "spring-boot-actuator-4.1.0.jar",
       "line": 22,
       "parameters": [],
       "returnType": "java.util.Map<java.lang.String,java.lang.Object>",
@@ -612,7 +615,7 @@ A legacy `enabled` value reads `true` as `UNRESTRICTED` and `false` as `NONE`; s
 }
 ```
 
-The endpoint exists and has access, but a request to it answers 404 until `info` is added to `management.endpoints.web.exposure.include`. A built-in endpoint is declared in a library, so `filePath` and `line` point into the library — the absolute archive path of its class (or of its sources, when they are attached) — rather than to a project-relative file.
+The endpoint exists and has access, but a request to it answers 404 until `info` is added to `management.endpoints.web.exposure.include`. A built-in endpoint is declared in a library, so `filePath` is `null` and `library` names the jar instead. Built-in endpoints are listed even when the Actuator starter is a `runtimeOnly` dependency.
 </details>
 
 ### `explyt_get_spring_endpoint_contract`
@@ -698,6 +701,10 @@ data class OrderSummary(
 
 `@JsonNaming` turns `placedAt` into `placed_at`; `@JsonProperty("id")` wins over it for `orderId`, and the single-word `status` and `channel` read the same in snake case. On the wire, `status` is `"PAID"`, `"SHIPPED"` or `"on_hold"` — the strategy does not rename enum values — and `channel` is `"web"` or `"in-store"`. Those last two values are computed by `wireName`, so the schema names the member instead of listing them, and `enumConstants` names the two constants behind them.
 </details>
+
+**An application-configured mapper makes the naming unknown.** When the application's production sources declare an `ObjectMapper`, a mapper builder or a builder customizer bean, Boot yields to it and what it sets is not read: `namingStrategy` is `UNKNOWN` and `namingStrategySource` names that declaration.
+
+**WebFlux-supplied arguments are `FRAMEWORK`** in a reactive application: `ServerWebExchange`, `ServerHttpRequest`, `ServerHttpResponse`, `WebSession`, `UriBuilder`, and `WebSession`, `Principal` or `Errors` wrapped in a reactive type such as `Mono`.
 
 #### Service calls
 
@@ -952,6 +959,8 @@ Methods are listed in the order they were expanded, nearest first, so a helper a
 
 ---
 
+**Depth, accessors and unresolved calls.** `depth` counts calls into other classes from the starting method: `depth: 1` reaches the methods its calls into other classes land in and stops there. A call to a trivial accessor of a project class — a getter or setter that only reads or writes a field, a Kotlin default accessor, or a Lombok-generated one — carries `accessor: true`: it is listed, not followed, and not counted against the 50-method limit. A call on an injected dependency the IDE cannot resolve (its jar is not downloaded, or the method does not exist) is listed as an `EXTERNAL` leaf named after the declared type with `resolved: false`; the key is absent on resolved calls.
+
 ## Data model
 
 ### `explyt_get_spring_data_entities`
@@ -1021,7 +1030,7 @@ If a single entity cannot fit the budget, you get `RESPONSE_TOO_LARGE` naming th
       "filePath": "src/main/java/com/example/domain/OrderEntity.java",
       "line": 28,
       "fields": [
-        { "name": "id", "type": "java.lang.Long", "column": "id", "primaryKey": true, "nullable": true,
+        { "name": "id", "type": "java.lang.Long", "column": "id", "primaryKey": true, "nullable": false,
           "relationship": null, "joinColumn": null, "mappedBy": null },
         { "name": "reference", "type": "java.lang.String", "column": "reference", "primaryKey": false, "nullable": false,
           "relationship": null, "joinColumn": null, "mappedBy": null },
@@ -1037,12 +1046,14 @@ If a single entity cannot fit the budget, you get `RESPONSE_TOO_LARGE` naming th
 }
 ```
 
-The `demo` field is an association, so it has no `column` of its own: `joinColumn` names the foreign key it owns. `id` reports `nullable: true` because nothing declares otherwise — `@Column(nullable = false)` on `reference` is what makes it `false`.
+The `demo` field is an association, so it has no `column` of its own: `joinColumn` names the foreign key it owns. `id` is a primary key, so it is never nullable; `@Column(nullable = false)` on `reference` is what makes that column `false`.
 </details>
 
 Why it's valuable: the inventory answers "which entities exist and which tables they map to" without paying for every schema in the project, and the details then bridge field names ↔ SQL columns for repository work, expose the owning side that drives correct JOINs, and surface existing indexes before a migration conflicts with one.
 
 ---
+
+**Keys, foreign keys and quoted names.** A primary key (`@Id`, `@EmbeddedId`, a `@MapsId` association) is never `nullable`, even for a Kotlin `Long?` id. A to-one association is not nullable when it declares `optional = false` or `@JoinColumn(nullable = false)`. A name declared between backticks, double quotes or square brackets is reported without them and flagged `tableQuoted`, `columnQuoted` or `joinColumnQuoted` (`true`, absent otherwise); `hibernate.globally_quoted_identifiers` is not read. Index columns are reported unquoted too.
 
 ## How the tools work together
 

@@ -156,3 +156,5 @@ Optional integration with the Explyt AI platform for Spring tasks inside the IDE
 - **Experimental Scala support** — create and develop projects using Scala.
 
 See also: [Native Context Mode](Native-Context-Mode) · [Spring Debugger](Spring-Debugger) · [MCP Tools](MCP-Tools) · [Usage](Usage)
+
+**Profile groups.** Profiles added by `spring.profiles.group.<name>` are active whenever their group is, so `@Profile` beans of a grouped profile count as active in inspections, gutters, Search Everywhere and the MCP bean tools.
