@@ -35,7 +35,7 @@ No text search matches the composed path, so the agent falls back to guessing fi
 ## Discovery
 
 ### `explyt_get_spring_boot_applications`
-Lists Spring Boot applications in the current workspace, including detected Spring Boot versions and starters. Use it when an agent first enters a multi-module workspace and needs the right application context before calling the other tools.
+Lists Spring Boot applications in the current workspace, including detected Spring Boot versions and starters. An application is a class annotated with `@SpringBootApplication` or `@EnableAutoConfiguration`, directly or through a meta-annotation; the bean tools and the built-in [Actuator endpoints](#actuator-endpoints) accept both kinds. As in Spring Boot, a class with `@EnableAutoConfiguration` alone scans packages only when it also carries `@ComponentScan`. Use it when an agent first enters a multi-module workspace and needs the right application context before calling the other tools.
 
 <details>
 <summary>Example output</summary>
@@ -63,6 +63,16 @@ Returns the beans for a selected Spring Boot application, filtered by a bean typ
 **One row per name.** A bean declared as `@Bean(name = {"systemClock", "utcClock"})` appears as two rows. That is this tool's long-standing enumeration and it is kept deliberately: `explyt_find_spring_bean` counts the same bean as **one identity** with an alias. Enumerating names and counting beans are different questions — do not compare the two counts.
 
 **A `@Bean` whose type comes from a library is listed.** `@Bean Clock systemClock()` used to fall out of this listing because `java.time.Clock` has no module of its own; the declaring factory method now supplies the module. `moduleName` is `""` when the bean genuinely has no project sources (a library or native-only bean) — the row is still returned, never dropped.
+
+**What the static model counts as a bean.** It follows Spring on the points that most often make a listing wrong, and `explyt_find_spring_bean` reads the same model:
+
+- `@Bean(name = …)` names the bean: the first name is the bean name and the others are aliases, and a `@Qualifier` with one of them matches it;
+- an overriding `@Bean` method and same-name overloads are one bean; two methods with different names that declare one bean name stay two records;
+- an abstract class without a `@Lookup` method and a non-static inner class are not beans, even when annotated as components; a component interface stays a candidate;
+- `@Profile` values are alternatives — the bean is active when any value, direct or from a meta-annotation, matches — and constants such as `Profiles.DEV` are read by their value;
+- `@ConditionalOnProperty` and `@ConditionalOnBooleanProperty` are evaluated as Spring Boot evaluates them against the module's configuration files, an active profile's file overriding the default one.
+
+A profile or a condition the IDE cannot decide — a constant that does not resolve, a placeholder no file defines — keeps the bean listed rather than hiding it.
 
 **Every row names the model that answered.** The response is a bare array. A row from the static model is exactly `{ beanName, className, moduleName, source }` with `source: "STATIC"`, an estimate of the module. A row from a recorded context has `source: "NATIVE_SNAPSHOT"` and adds:
 
@@ -271,12 +281,12 @@ Read the two halves together: there is no bean, **and** the parameter does not n
 **Returns** `{ totalCount, truncated, endpoints, basePath, assumedPrefix, sharedPrefix, nearestByPrefix }`.
 
 - `endpointType` names the stack that serves the route. An annotated controller (`@RestController`, `@Controller`) is `Spring MVC` in a servlet application and `WebFlux` in a reactive one, decided the way Spring Boot decides it: a module is reactive only when `DispatcherHandler` is on its classpath without `DispatcherServlet`, so a classpath carrying both stacks — WebFlux kept only for `WebClient` — stays `Spring MVC`. A functional route is typed by the `RouterFunction` it builds.
-- `endpoints` is ordered by how closely each route answers the URL — an exact path, then one matching it as a pattern, then one merely containing it — and within each group **by path specificity, the way Spring ranks path patterns**: a literal route before a `{template}` one, fewer wildcards first, a `/**` catch-all last. So when routes with different paths match one URL, the first element is the one that dispatches. This is the answer to "`/orders/export` matches both `/orders/{id}` and `/orders/export`, which one runs?".
+- `endpoints` is ordered by how closely each route answers the URL — an exact path, then one matching it as a pattern, then one merely containing it — and within each group **by path specificity, the way Spring ranks path patterns**: a literal route before a `{template}` one, fewer wildcards first, a `/**` catch-all last. A `/**` or a `{*name}` segment matches any number of segments, none included. So when routes with different paths match one URL, the first element is the one that dispatches. This is the answer to "`/orders/export` matches both `/orders/{id}` and `/orders/export`, which one runs?".
 - **The order says nothing about handlers that share a path.** Two handlers can map the same verb and path and differ only in `consumes`, `produces`, `headers` or `params` — say a `POST /api/orders/import` taking `application/json` and another taking `multipart/form-data`. Spring then picks one by the request's `Content-Type`, `Accept` or headers, not by position. Each record carries `consumes` and `produces` when its mapping declares media types, so such a pair reads as two handlers for two media types, not as a duplicate mapping. A record without them declares none and accepts any media type. `headers` and `params` conditions are not reported.
 - `truncated` is `true` when more than 50 routes matched and only the first 50 are listed; narrow the pattern.
 - `fullPath` is the path the application serves. A mapping declared with a configuration placeholder, such as `@RequestMapping("${shop.receipts-path:/r}")`, is reported with the placeholder replaced by its value from the module's configuration files — an active profile over the profile-less file, production over test resources — else by its default; a placeholder with neither stays as written. `pathTemplate` then carries the path as declared. The key is present only when the two differ, so an endpoint without a placeholder keeps its usual shape. The value is read from configuration files, not from a running application, so a profile or an environment variable can still override it at runtime. Placeholders are resolved for annotated controllers and OpenFeign clients, whose paths Spring resolves too; a JAX-RS, `@HttpExchange` or functional route is reported as declared.
 - `line` is the line the handler's **name** is declared on, not the first line of its KDoc or Javadoc — the same line `explyt_trace_spring_call_chain` accepts and reports.
-- **A URL is read three ways, and the first reading a route answers wins:**
+- **A URL is read three ways, and the first reading a route answers wins** — unless only catch-all routes (`/**`, or a `{*name}` capture of the rest of the path) answer it. A later reading answered by a specific route wins over it, so with a declared `/shop` context path `/shop/actuator/health` finds the health endpoint even when a root `/**` controller exists; the catch-all answer is kept only when no reading has a specific one:
   1. as written;
   2. under the **base path the application declares** — `server.servlet.context-path` followed by `spring.mvc.servlet.path` for a Spring MVC application, `spring.webflux.base-path` for a WebFlux one, with placeholders resolved. The URL has to start with it at a segment boundary, a longer base path is tried before a shorter one, and only the routes of a module that declares that very base path count — another application does not serve under it. The stripped part is reported as `basePath`, a declared fact;
   3. under a **guessed prefix** — a gateway prefix, or a context path set only in deployment configuration, which no route and no configuration file declares. Leading segments are dropped one at a time until a route answers, and the dropped part is reported as `assumedPrefix` — `"/ctx"` for the URL above. Treat it as a guess, not as a declared context path.
@@ -435,7 +445,7 @@ Lists the HTTP endpoints of **one controller** (`controllerFilter`) or of the wh
 | `offset` / `limit` | Page through a large project — `limit` is 500 by default and at most 2000. |
 | `compact` | Omit `parameters` and `returnType` from every entry. |
 
-**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, parameters, return type, file location, endpoint type, `consumes`/`produces` when the mapping or the Actuator operation declares media types, and `exposed`/`access` on an Actuator record — in the compact form too), `totalCount` (how many matched the filters), `offset` (the index this page starts at), and `truncated` (`true` when more matches remain after this page). Two handlers sharing a path and a verb are told apart by `consumes` and `produces`, not by their order. Parameters are extracted the same way as in [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), so `source` and `required` follow the same rules, and a Kotlin `suspend` handler is reported without its continuation and with its declared return type. `fullPath` has configuration placeholders resolved, and `pathTemplate` carries the declaration only when it differs, exactly as in [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) — in the compact form too. When `truncated` is `true`, either narrow the result with the filters or request the next page with `offset` + the number of endpoints returned. The listing covers HTTP handlers only: endpoints declared in an OpenAPI document, message-broker listeners and event listeners are left out, although [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) finds them.
+**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, parameters, return type, file location, endpoint type, `consumes`/`produces` when the mapping declares media types or an Actuator operation answers with some, and `producesSource`, `exposed` and `access` on an Actuator record — in the compact form too), `totalCount` (how many matched the filters), `offset` (the index this page starts at), and `truncated` (`true` when more matches remain after this page). Two handlers sharing a path and a verb are told apart by `consumes` and `produces`, not by their order. Parameters are extracted the same way as in [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), so `source` and `required` follow the same rules, and a Kotlin `suspend` handler is reported without its continuation and with its declared return type. `fullPath` has configuration placeholders resolved, and `pathTemplate` carries the declaration only when it differs, exactly as in [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) — in the compact form too. When `truncated` is `true`, either narrow the result with the filters or request the next page with `offset` + the number of endpoints returned. The listing covers HTTP handlers only: endpoints declared in an OpenAPI document, message-broker listeners and event listeners are left out, although [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) finds them.
 
 > **Reach for `compact` on the first call.** The `parameters` arrays are the bulk of the payload — on a 136-endpoint project the full form is roughly 120 KB of single-line JSON, which a line-based reader cannot chunk — and the filters cannot help you before you know which controllers exist. `compact` omits `parameters` and `returnType` (**absent**, not empty, so a projection is never mistaken for an endpoint that takes no parameters) and skips computing them, so it is faster as well as smaller. Then call `explyt_get_spring_endpoint_contract` on the handful of endpoints you actually care about.
 
@@ -555,20 +565,27 @@ The three endpoint tools also cover Spring Boot Actuator endpoints (`endpointTyp
 
 **Listed once per application.** Actuator endpoints belong to the context an application starts, and that application's configuration decides whether they answer:
 
-- built-in endpoints are listed by the modules that declare a `@SpringBootApplication` of their own, under that module's configuration — a library module that merely has the Actuator jar lists none of them;
+- built-in endpoints are listed by the modules that declare an application class of their own — `@SpringBootApplication`, or `@EnableAutoConfiguration` without it — under that module's configuration — a library module that merely has the Actuator jar lists none of them;
 - a project `@Endpoint` declared in a library module is listed by each application that reaches it, under that application's configuration; the library lists it itself only when no application depends on it;
 - two applications reaching the same endpoint give two records, one per application, each with its own `exposed` and `access`;
-- every Actuator record names its owner in `application`, the fully-qualified name of the `@SpringBootApplication` whose context lists it (other endpoints have no such key);
-- a test source set that declares a `@SpringBootApplication` of its own — a nested test configuration, say — gets its own copy of each built-in endpoint. That copy carries `testSource: true` and follows the production copy in `explyt_find_spring_endpoint`, `explyt_get_spring_http_endpoints` and `explyt_get_spring_endpoint_contract`.
+- every Actuator record names its owner in `application`, the fully-qualified name of the application class whose context lists it (other endpoints have no such key);
+- a test source set that declares an application class of its own — a nested test configuration, say — gets its own copy of each built-in endpoint. That copy carries `testSource: true` and follows the production copy in `explyt_find_spring_endpoint`, `explyt_get_spring_http_endpoints` and `explyt_get_spring_endpoint_contract`.
 
 > "An Actuator endpoint names in 'application' the application whose context lists it; a copy listed by an application declared in test sources carries 'testSource': true and follows the production copy."
 
 Each operation is one entry, under `management.endpoints.web.base-path` (`/actuator` by default) and its `path-mapping`, and like every other endpoint it can be found under the application's declared base path: with `server.servlet.context-path: /shop`, `https://shop.example.com/shop/actuator/health` resolves with `basePath: "/shop"`. A JMX-only endpoint has no URL and is not listed.
 
-- **An operation's verb** is the one Boot maps it to: `GET` for `@ReadOperation`, `POST` for `@WriteOperation`, `DELETE` for `@DeleteOperation`; a `@Selector` argument adds a path segment, as in `/actuator/loggers/{name}`.
+- **An operation's verb** is the one Boot maps it to: `GET` for `@ReadOperation`, `POST` for `@WriteOperation`, `DELETE` for `@DeleteOperation`; a `@Selector` argument adds a path segment, as in `/actuator/loggers/{name}`, and a last `@Selector(match = ALL_REMAINING)` captures the rest of the path, as in `/actuator/health/{*path}` — which answers `/actuator/health/db` and `/actuator/health/db/primary` alike.
 - **A controller endpoint** — `@ControllerEndpoint` or `@RestControllerEndpoint` — declares its operations with `@GetMapping`/`@RequestMapping` methods. Each mapping method is its own record under the endpoint path, with the verbs its mapping declares, and points at the method.
 - **An endpoint that declares no operation** stays listed so its declaration does, with an empty verb list rather than an invented one. The records of the endpoint tools show an empty verb list as `["ALL"]`, as they do for a controller's bare `@RequestMapping`.
-- **`produces`** carries the media types an operation declares, e.g. `text/plain;charset=UTF-8` for the text form of `/actuator/threaddump`.
+- **`produces`** lists the media types Boot answers the operation with, and **`producesSource`** says where they come from:
+  - `DECLARED` — the operation's `produces` or `producesFrom`, e.g. `text/plain;charset=UTF-8` for the text form of `/actuator/threaddump`;
+  - `NONE` — a `void` (or `Unit`) operation, which answers without a body and so lists no media type;
+  - `RESOURCE` — an operation returning a `Resource` or a `WebEndpointResponse<Resource>`: `application/octet-stream`;
+  - `BOOT_DEFAULT` — any other operation: `application/vnd.spring-boot.actuator.v3+json`, `application/vnd.spring-boot.actuator.v2+json` and `application/json`;
+  - `CUSTOM_ENDPOINT_MEDIA_TYPES` — the same defaults, but the application declares its own `EndpointMediaTypes` bean, whose types are not read and may differ.
+
+  `producesSource` is present on Actuator operations only.
 - **Parameters** are bound the way Boot's web operation mapping binds them: a `@Selector` argument is `PATH`, the other arguments of a `@WriteOperation` are `BODY` (fields of its JSON request body), those of a `@ReadOperation` or `@DeleteOperation` are `QUERY`, and an argument Boot supplies itself — the security context, `Principal`, the server namespace, a producible media type, the API version — is `FRAMEWORK`. An argument is `required: false` when it is nullable, as Boot decides it; `FRAMEWORK` arguments have `required: null`.
 
 **`exposed` says whether the configuration publishes the endpoint over HTTP.** It is present on Actuator records only, and absent on every other endpoint:
@@ -608,8 +625,11 @@ A legacy `enabled` value reads `true` as `UNRESTRICTED` and `false` as `NONE`; s
       "parameters": [],
       "returnType": "java.util.Map<java.lang.String,java.lang.Object>",
       "endpointType": "Actuator",
+      "produces": ["application/vnd.spring-boot.actuator.v3+json", "application/vnd.spring-boot.actuator.v2+json", "application/json"],
+      "producesSource": "BOOT_DEFAULT",
       "exposed": "NOT_EXPOSED",
-      "access": "UNRESTRICTED"
+      "access": "UNRESTRICTED",
+      "application": "com.example.OrdersApplication"
     }
   ],
   "basePath": null,
@@ -623,7 +643,7 @@ The endpoint exists and has access, but a request to it answers 404 until `info`
 </details>
 
 ### `explyt_get_spring_endpoint_contract`
-Returns the **full API contract** for one endpoint — ideal for backend/frontend integration work. Includes **every declared handler parameter** with its type, the **response schema as Jackson writes it, recursively expanded up to 3 levels** (see [Response schema](#response-schema)), the `produces`/`consumes` media types — always present here, empty when the mapping declares none — and the calls the handler makes on injected project beans (see [Service calls](#service-calls)). An [Actuator](#actuator-endpoints) contract also carries `exposed` and `access`.
+Returns the **full API contract** for one endpoint — ideal for backend/frontend integration work. Includes **every declared handler parameter** with its type, the **response schema as Jackson writes it, recursively expanded up to 3 levels** (see [Response schema](#response-schema)), the `produces`/`consumes` media types — always present here, empty when the mapping declares none — and the calls the handler makes on injected project beans (see [Service calls](#service-calls)). An [Actuator](#actuator-endpoints) contract also carries `producesSource`, `exposed` and `access`.
 
 Each parameter carries a `source` saying what binds it:
 
@@ -641,6 +661,8 @@ Each parameter carries a `source` saying what binds it:
 `required` is `null` wherever nothing declares it, rather than defaulting to a plausible-looking `true` or `false`.
 
 **An unannotated parameter is classified the way Spring binds it** — the tail of the resolver chain is the same on servlet MVC and WebFlux. A type is simple as Spring's `BeanUtils.isSimpleProperty` defines it: a primitive or its wrapper; `Enum`, `CharSequence`, `Number`, `Date`, `Temporal`, `ZoneId`, `TimeZone`, `File`, `Path`, `Charset`, `Currency` or `InetAddress` and their subtypes; exactly `URI`, `URL`, `UUID`, `Locale`, `Pattern` or `Class`; or an array of any of these. `Optional<T>` is read as `T`. So `int page` and `String[] tags` are `QUERY`, while `OrderFilter filter` and `List<String> tags` are `MODEL`. Validation, formatting and nullability annotations (`@Valid`, `@DateTimeFormat`, `@Nullable`, …) leave the default in place; any other annotation makes the parameter `UNKNOWN`, since a custom resolver may claim it. A project `HandlerMethodArgumentResolver` registered for a type can still claim a `QUERY` or `MODEL` parameter.
+
+**A mapping declared on an implemented interface** is served by the controller method that overrides it, so the contract points at that override. Its bindings are read the way Spring's `AnnotatedMethod` reads them: a parameter annotation declared on the interface method — `@RequestPart`, `@CookieValue("sid")` under its wire name, or an annotation a custom resolver may claim, which makes the parameter `UNKNOWN` — counts as if written on the override, and `consumes`/`produces` come from the interface's mapping.
 
 **`type` is the declared type.** A primitive parameter is reported as `int`, not `java.lang.Integer`: only the wrapper may be absent from a request.
 
@@ -730,6 +752,7 @@ data class OrderSummary(
 
 - **A repository method the bean's interface inherits is listed**, named after the bean's type — `OwnerRepository.save` for a `save` that `OwnerRepository` inherits from `CrudRepository`. Its declaration lives in the Spring Data jar, so the entry has `filePath: null` and names the jar in `library`.
 - **Calls made inside the handler's own helper methods are listed** where the helper makes them, in source order, so a handler that delegates to a private method of its controller does not hide its service calls.
+- **A target is named as the source declares it:** a companion-object member after its outer class — `com.example.domain.VmId.parse`, not `VmId.Companion.parse` — and a Kotlin `internal` function without its JVM `$module` suffix. The handler entry of a functional route's `PARTIAL` contract is named the same way.
 - **A call the IDE cannot resolve is still listed** — its library jar is not downloaded, or the method does not exist. It carries `resolved: false`, a `target` named after the declared type of the injected bean, and null `filePath` and `line`; the key is absent on every resolved call.
 
 > "…a repository method the bean's interface inherits, named after the bean's type like 'OwnerRepository.save', and a call made inside the handler's own helper methods, listed where the helper makes it - in source order… A call on an injected bean whose method the IDE cannot resolve - a missing jar or a method that does not exist - is still listed, with 'resolved': false, a 'target' named after the declared type of the bean and null 'filePath' and 'line'; the key is absent on every resolved call."
@@ -851,6 +874,7 @@ fun history(@PathVariable orderId: Long, request: HttpServletRequest): List<Orde
   - a library method called on an injected dependency, or on a local copy of one (see [Service calls](#service-calls)), e.g. `JdbcTemplate.queryForList` or `KafkaTemplate.send` — calls on an injected JDK or Kotlin type, such as a `Clock`, stay out;
   - a method the framework implements for a project interface, such as a Spring Data repository method. A query method declared in the repository and one inherited from `CrudRepository` look the same, named after the project repository: `OrderRepository.findById`.
 - **A method passed as a callable reference is a call.** `input.use(validator::validate)`, `orders.forEach(orderStore::save)` or `names.map(this::normalize)` is listed in `callsInto` at the reference's line, with the same `kind` a written-out call would have. A reference qualified by a type is followed when it reaches a project method — `lines.map(OrderLine::render)` is a `PROJECT` call — and left out like any library call otherwise, as `String::trim` is. Property references (`OrderLine::label`) and constructor references (`::OrderLine`) are not calls.
+- **A trace can start at a functional route.** Given a line that registers a route of `coRouter`, `router` or `RouterFunctions.route()` in a `@Bean` factory, the trace starts at the handler method the route references, such as `handler::list`, or, for a lambda route, at the factory with only that lambda's calls. The starting node then carries `route` — the verb and the path, `"GET /api/orders"`, including the prefix of an enclosing Kotlin `nest` with a readable `path(…)` — and its `testUrlReferences` list the test requests to that route's URL. When the verb or the path is not known — a route inside a Java builder's `path(…)` or `nest(…)` callback, or under a Kotlin prefix the IDE cannot read — the node has neither `route` nor `testUrlReferences`.
 - **Interfaces are followed to their implementations.** A call written against an interface or an abstract method is followed to every implementation in the project, and `via` names the method it was written against.
 - **`depth` counts calls into other classes** (default 3, at most 10). A call to the same class, a supertype, an enclosing or nested class such as a companion, or a top-level function of the same file is still the same unit of code: it costs nothing, and the method it reaches carries `reachedBy: INTERNAL`.
 - **The chain is capped at 50 methods**; `chainLimitReached` is `true` when reachable methods were left out.
@@ -948,6 +972,40 @@ fun history(@PathVariable orderId: Long, request: HttpServletRequest): List<Orde
 </details>
 
 <details>
+<summary>Example output for a trace started at a functional route (<code>GET("/api/orders", orderHandler::list)</code>, abridged)</summary>
+
+```json
+{
+  "status": "OK",
+  "chainLimitReached": false,
+  "revision": "81d4c2a06e9f3b57",
+  "totalCount": 2,
+  "offset": 0,
+  "truncated": false,
+  "nextOffset": null,
+  "chain": [
+    { "id": 0, "layer": "COMPONENT", "reachedBy": null,
+      "className": "com.example.api.OrderHandler", "methodName": "list",
+      "filePath": "src/main/kotlin/.../OrderHandler.kt", "line": 21,
+      "parameters": ["request"], "aop": [],
+      "callsInto": [
+        { "target": "OrderService.list", "kind": "PROJECT", "line": 22, "node": 1, "via": null }
+      ],
+      "testReferences": [],
+      "testUrlReferences": [
+        { "filePath": "src/test/kotlin/.../OrderRoutesTest.kt", "lines": [30], "endpointPath": "/api/orders" }
+      ],
+      "route": "GET /api/orders" },
+    { "id": 1, "layer": "SERVICE", "reachedBy": "PROJECT",
+      "className": "com.example.service.OrderService", "methodName": "list",
+      "filePath": "src/main/kotlin/.../OrderService.kt", "line": 14,
+      "parameters": [], "aop": [], "callsInto": [], "testReferences": [] }
+  ]
+}
+```
+</details>
+
+<details>
 <summary>Example output for a continuation after the code changed</summary>
 
 ```json
@@ -970,14 +1028,16 @@ Each `chain` node carries:
 - `reachedBy` — `INTERNAL` for a helper of the class that called it, `PROJECT` for a method reached from another class, `null` for the method the trace started from;
 - `className`, `methodName`, `filePath` and `line` — the method name is the one in the source, so a Kotlin `internal` function appears as `itemsSql`, not as the JVM's `itemsSql$module_name`, and `line` is the line of that name;
 - `parameters` — as declared: no `$this$…` receiver of an extension function, no `$completion` of a `suspend` function;
+- `receiver` — on an extension function only, its receiver type as written in the source: `BillingAccount`, `T`, `String?`;
 - `aop` — the annotations Spring applies through a proxy: `@Transactional` (Spring's, or `jakarta.transaction`/`javax.transaction`), `@Async`, `@Cacheable`, `@CachePut`, `@CacheEvict`, `@CacheConfig` and `@Caching`, declared on the method (`declaredOn: METHOD`) or on its class (`declaredOn: CLASS`), the method's own first. A project annotation meta-annotated with one of them is reported as the annotation it stands for. An empty list means none is declared. **A self-invocation bypasses the proxy:** when a node is reached through a call of `kind: INTERNAL` — `reachedBy: INTERNAL` — its `aop` annotations do not take effect for that call;
 - `callsInto` — every call the method makes, including a method passed as a callable reference:
-  - `target` — the class and method it reaches;
+  - `target` — the class and method it reaches, a companion-object member named after its outer class (`VmId.parse`);
   - `kind` — `INTERNAL`, `PROJECT` or `EXTERNAL`;
   - `line` — the line of the **call itself**, where a new argument is threaded through;
   - `node` — the `id` of the chain node it reaches, `null` for an `EXTERNAL` call or a method the trace did not expand;
   - `via` — the interface method it was written against;
-- `testReferences` and `testUrlReferences` — see `includeTests` above.
+- `testReferences` and `testUrlReferences` — see `includeTests` above;
+- `route` — on the starting node of a trace started at a functional route, its verb and path; absent otherwise.
 
 Methods are listed in the order they were expanded, nearest first, so a helper appears right after its caller.
 
@@ -998,7 +1058,7 @@ Methods are listed in the order they were expanded, nearest first, so a helper a
 
 **The inventory carries** `name`, `className`, `tableName` (from `@Table`, then `@Entity(name=…)`, then the class name) and the source location as `filePath`/`line` — enough to select an entity without expanding any schema. A listing record has **no** `fields` and **no** `indexes` key at all, so "not requested" can never be read as "this entity has none".
 
-**Details add** `fields` — each with `column`, `type`, `primaryKey` (`@Id`, `@EmbeddedId`, a `@MapsId` association), `nullable`, and, for an association, `relationship` (`ONE_TO_ONE`, `ONE_TO_MANY`, `MANY_TO_ONE`, `MANY_TO_MANY`) with its `joinColumn`/`mappedBy` — and `indexes` from `@Table(indexes = […])`. `nullable` describes the mapped column, not whether the property can hold null before persistence; the rules below cover keys, associations, primitive properties and `@Basic`. `static`, `transient` and `@Transient` fields are left out. An entity that genuinely declares no index keeps `"indexes": []`.
+**Details add** `fields` — each with `column`, `type`, `primaryKey` (`@Id`, `@EmbeddedId`, a `@MapsId` association), `nullable`, and, for an association, `relationship` (`ONE_TO_ONE`, `ONE_TO_MANY`, `MANY_TO_ONE`, `MANY_TO_MANY`) with its `joinColumn`/`mappedBy` and, when the field declares `@JoinTable`, `joinTable` — and `indexes` from `@Table(indexes = […])`. `nullable` is **absent** for a field the owner table has no column for: a to-many association, an `@ElementCollection` and the inverse side of a one-to-one (`mappedBy`). `joinTable` is `{ name, joinColumns, inverseJoinColumns }`, each column `{ name }`, in declaration order; it appears only on a relationship that declares `@JoinTable` — next to `mappedBy` when both are written — and a default join table name is not computed. `nullable` describes the mapped column, not whether the property can hold null before persistence; the rules below cover keys, associations, primitive properties and `@Basic`. `static`, `transient` and `@Transient` fields are left out. An entity that genuinely declares no index keeps `"indexes": []`.
 
 **Arguments.** `projectPath` is optional while a single project is open. `packageFilter` narrows the inventory by package prefix; `className` selects exactly one entity by its exact FQN. Passing **both is refused** as `INVALID_ARGUMENT` — they narrow the same choice, and guessing a winner would be worse. A `className` nothing declares is an **empty answer** with `totalCount: 0`, not an error: the entity may simply not be written yet.
 
@@ -1059,7 +1119,10 @@ If a single entity cannot fit the budget, you get `RESPONSE_TOO_LARGE` naming th
         { "name": "reference", "type": "java.lang.String", "column": "reference", "primaryKey": false, "nullable": false,
           "relationship": null, "joinColumn": null, "mappedBy": null },
         { "name": "demo", "type": "com.example.domain.DemoEntity", "column": null, "primaryKey": false, "nullable": true,
-          "relationship": "MANY_TO_ONE", "joinColumn": "demo_id", "mappedBy": null }
+          "relationship": "MANY_TO_ONE", "joinColumn": "demo_id", "mappedBy": null },
+        { "name": "tags", "type": "java.util.Set<com.example.domain.Tag>", "column": null, "primaryKey": false,
+          "relationship": "MANY_TO_MANY", "joinColumn": null, "mappedBy": null,
+          "joinTable": { "name": "order_tags", "joinColumns": [{ "name": "order_id" }], "inverseJoinColumns": [{ "name": "tag_id" }] } }
       ],
       "indexes": [
         { "name": "ix_orders_placed_at", "columns": ["placed_at"], "unique": false },
@@ -1070,7 +1133,7 @@ If a single entity cannot fit the budget, you get `RESPONSE_TOO_LARGE` naming th
 }
 ```
 
-The `demo` field is an association, so it has no `column` of its own: `joinColumn` names the foreign key it owns. `id` is a primary key, so it is never nullable; `@Column(nullable = false)` on `reference` is what makes that column `false`.
+The `demo` field is an association, so it has no `column` of its own: `joinColumn` names the foreign key it owns. `id` is a primary key, so it is never nullable; `@Column(nullable = false)` on `reference` is what makes that column `false`. `tags` lives in the `order_tags` join table, so it has no `nullable` at all.
 </details>
 
 Why it's valuable: the inventory answers "which entities exist and which tables they map to" without paying for every schema in the project, and the details then bridge field names ↔ SQL columns for repository work, expose the owning side that drives correct JOINs, and surface existing indexes before a migration conflicts with one.
@@ -1079,9 +1142,9 @@ Why it's valuable: the inventory answers "which entities exist and which tables 
 
 **Column nullability.** A primary key (`@Id`, `@EmbeddedId`, a `@MapsId` association) is never `nullable`, even for a Kotlin `Long?` id. A to-one association is not nullable when it declares `optional = false`; for its foreign key, a declared `@JoinColumn(nullable = false)` makes it not nullable unless a written `@Column(nullable = …)` takes precedence. `@Basic(optional = false)` forces NOT NULL for any type, also over `@Column(nullable = true)`. A primitive property with neither `@Column` nor `@Basic` maps to a NOT NULL column. An optional or bare `@Basic` does not force NOT NULL by itself. An explicit `@Column` on a primitive keeps its own nullability (default `true`): for example, `@Column(name = "deleted") boolean deleted` reports `nullable: true`, matching Hibernate's schema, unless another mandatory rule applies. After these mandatory rules, the tool reads a written `@Column(nullable = …)`, then a written `@JoinColumn(nullable = …)`, then whether an annotation named `NotNull` is present. Without any of those, a reference column is nullable; Kotlin type nullability alone does not decide the column's nullability.
 
-**Known limitation — SINGLE_TABLE inheritance ([#560](https://github.com/explyt/spring-plugin/issues/560)).** Hibernate permits nulls in subclass-only columns so rows of sibling types can share the table. The tool does not apply this inheritance override and can report `nullable: false` for such columns.
+**SINGLE_TABLE inheritance.** Rows of sibling types share one table, so a column a subclass declares has to accept null. For an entity below the root of a `SINGLE_TABLE` hierarchy — the default when the root declares no `@Inheritance` — its own columns, and those of a `@MappedSuperclass` between it and the root, are `nullable: true`, marked `nullableReason: "SINGLE_TABLE_SUBCLASS"` when a rule above would have made them NOT NULL. A primary key, a to-one `optional = false`, and an explicit `@Column(nullable = false)` or `@JoinColumn(nullable = false)` keep the column NOT NULL, as Hibernate does. `nullableReason` is absent everywhere else.
 
-**Quoted names.** A name declared between backticks, double quotes or square brackets is reported without them and flagged `tableQuoted`, `columnQuoted` or `joinColumnQuoted` (`true`, absent otherwise); `hibernate.globally_quoted_identifiers` is not read. Index columns are reported unquoted too.
+**Quoted names.** A name declared between backticks, double quotes or square brackets is reported without them and flagged `tableQuoted`, `columnQuoted` or `joinColumnQuoted` (`true`, absent otherwise) — a join table name and its columns with `quoted`; `hibernate.globally_quoted_identifiers` is not read. Index columns are reported unquoted too.
 
 ## How the tools work together
 
