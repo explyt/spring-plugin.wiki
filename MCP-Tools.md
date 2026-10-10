@@ -742,6 +742,20 @@ A **Kotlin `suspend` handler** is read through its declaration: the coroutine co
   - a naming strategy does not rename enum values: Jackson writes the constant, not a property.
 - **A non-generic library class is described like a project DTO**, for example Actuator `LoggersEndpoint.LoggersDescriptor` or Spring `ProblemDetail`, subject to the omissions below. A library Java bean exposes only public getters and public fields, not a fallback through private fields.
 - **A container is described by its payload, its first type argument:** library `java.`/`kotlin.` types, generic `org.springframework.` types such as `ResponseEntity<T>` and `Page<T>`, and Reactor `Mono`/`Flux` and Kotlin `Flow`. Types such as `String` or `Instant` without a type argument have no schema of their own. `Page<T>` describes its content type, **not the page envelope Spring Data writes**; this approximation is tracked in [#557](https://github.com/explyt/spring-plugin/issues/557). A class declared in the project is never a container, even under `org.springframework.`.
+- **Polymorphic project types describe their Jackson variants.** An abstract, interface, sealed or `@JsonSubTypes` type carries `polymorphic: true`. When `@JsonTypeInfo` applies, `discriminator` has `use`, `include` and `property`; `property` is omitted for `WRAPPER_OBJECT` and `WRAPPER_ARRAY`, while `include` and `property` are omitted for `DEDUCTION`, and `NONE` produces no discriminator. A subtype annotation with `use = NONE` overrides inherited type information. `variants` lists known Kotlin sealed subclasses and `@JsonSubTypes` entries with their Jackson `typeId`; Java `permits` subclasses are not listed. Variants beyond the three-level schema depth are stubs with `className`, `typeId` and `schemaOmitted: DEPTH_LIMIT`. For example, a sealed `Payment` response can expose its wire variants as follows:
+
+```json
+{
+  "className": "com.example.api.Payment",
+  "polymorphic": true,
+  "discriminator": { "use": "NAME", "include": "PROPERTY", "property": "@type" },
+  "variants": [
+    { "className": "com.example.api.CardPayment", "typeId": "card", "fields": [{ "name": "last4", "type": "java.lang.String", "nullable": false, "nested": null }] },
+    { "className": "com.example.api.CashPayment", "typeId": "cash", "fields": [{ "name": "currency", "type": "java.lang.String", "nullable": false, "nested": null }] }
+  ]
+}
+```
+
 - **An omitted library object schema keeps `className` and reports `schemaOmitted`, with no `fields`.** After container unwrapping and enum handling, the first applicable reason wins in this evaluation order:
   1. `LIBRARY_INFRASTRUCTURE` — a rendered, streamed or bound Spring type: `ModelAndView`, `View`, `Rendering`, `Resource`, `StreamingResponseBody`, `ResponseBodyEmitter` (including `SseEmitter`), `Model` or `ModelMap`.
   2. `JSON_TREE` — a Jackson 2 or Jackson 3 `JsonNode` tree rather than a bean.
