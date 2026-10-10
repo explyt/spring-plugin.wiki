@@ -54,11 +54,11 @@ Lists Spring Boot applications in the current workspace, including detected Spri
 </details>
 
 ### `explyt_get_spring_beans`
-> Formerly `explyt_get_project_beans_by_spring_boot_application`; renamed so MCP clients that cap a prefixed tool name at 64 characters do not truncate it. The arguments and the answer are unchanged, and no alias is kept — a saved allow-list or prompt has to use the new name.
+> Formerly `explyt_get_project_beans_by_spring_boot_application`; renamed so MCP clients that cap a prefixed tool name at 64 characters do not truncate it. No alias is kept — a saved allow-list or prompt has to use the new name.
 
 Returns the beans for a selected Spring Boot application, filtered by a bean type — `CONTROLLER`, `REPOSITORY`, `CONFIGURATION`, `COMPONENT`, `CONFIGURATION_PROPERTIES`, `AUTO_CONFIGURATION`, `ASPECT`, or `MESSAGE_MAPPING` — without searching every source file for stereotypes. Pass the application's fully-qualified class name (from `explyt_get_spring_boot_applications`) and the `beanType`. A nested application class may be written either way Java spells it — the binary `Outer$Inner` of a stack trace or a run configuration, or the canonical `Outer.Inner` — and `explyt_find_spring_bean` accepts both too. An unknown `beanType` or `source` is rejected with the valid values (see [Choice arguments](#choice-arguments)).
 
-**Answers from one chosen model.** Optional `source` (`AUTO`, `STATIC`, `NATIVE`, case-insensitive, default `AUTO`) and `contextId` pick that model, the same way `explyt_find_spring_bean` does — so the two tools describe one application rather than two differently-scoped estimates of it. `AUTO` prefers a loaded [native context](Native-Context-Mode) and never switches to the static model by itself. When the choice is ambiguous (several recorded contexts) or the application class matches nothing, the tool **fails with a message naming the choices** instead of returning an empty array that reads as "this application has no beans".
+**Answers from one chosen model.** Optional `source` (`AUTO`, `STATIC`, `NATIVE`, case-insensitive, default `AUTO`) and `contextId` pick that model, the same way `explyt_find_spring_bean` does — so the two tools describe one application rather than two differently-scoped estimates of it. `AUTO` prefers a loaded [native context](Native-Context-Mode) and never switches to the static model by itself. When the choice is ambiguous (several recorded contexts), the tool **fails with a message naming the choices**. When the application class matches nothing, it fails with a class-not-found message. Neither failure is returned as an empty listing that reads as "this application has no beans".
 
 **One row per name.** A bean declared as `@Bean(name = {"systemClock", "utcClock"})` appears as two rows. That is this tool's long-standing enumeration and it is kept deliberately: `explyt_find_spring_bean` counts the same bean as **one identity** with an alias. Enumerating names and counting beans are different questions — do not compare the two counts.
 
@@ -74,7 +74,13 @@ Returns the beans for a selected Spring Boot application, filtered by a bean typ
 
 A profile or a condition the IDE cannot decide — a constant that does not resolve, a placeholder no file defines — keeps the bean listed rather than hiding it.
 
-**Every row names the model that answered.** The response is a bare array. A row from the static model is exactly `{ beanName, className, moduleName, source }` with `source: "STATIC"`, an estimate of the module. A row from a recorded context has `source: "NATIVE_SNAPSHOT"` and adds:
+**Breaking response change: a paged object, not an array.** The listing returns `{ status, revision, totalCount, offset, truncated, nextOffset, beans }`. Read rows from `beans`; `totalCount` counts rows matching the stereotype and origin filters, not distinct bean identities.
+
+**Origin is where the bean is declared, not where its type lives.** Every row with a known declaration carries `origin: "PROJECT"` or `origin: "LIBRARY"`; a project `@Bean` returning `java.time.Clock` is `PROJECT`. When the declaration is unavailable, `origin` is omitted, not guessed from `className` or `moduleName`. Optional `origin=PROJECT` or `origin=LIBRARY` (case-insensitive) keeps only that origin. Unknown-origin rows are then excluded and counted in `unknownOriginCount`, which is present only when at least one such row was excluded. Without an origin filter, unknown-origin rows remain and that count is absent. Rows are ordered PROJECT, LIBRARY, unknown, then by `beanName`, `className` and `moduleName`.
+
+**Budget and paging.** `limit` defaults to **8** rows (range `1`–`50`) and `maxChars` to **1800** characters of compact JSON (range `512`–`16000`), including the envelope. A page can end before `limit` to fit the budget. Start at `offset: 0`; when `truncated` is true, continue with `offset` = `nextOffset` and `expectedRevision` = `revision`. A changed filter or model returns `RESULT_CHANGED`, so restart at zero rather than mixing pages. The last page has `truncated: false` and `nextOffset: null`. A row that cannot fit produces `RESPONSE_TOO_LARGE` rather than a truncated value or a silently skipped row.
+
+**Every row names the model that answered.** A static-model row carries `{ beanName, className, moduleName, source }` plus `origin` when known, with `source: "STATIC"`, an estimate of the module. A row from a recorded context has `source: "NATIVE_SNAPSHOT"` and adds:
 
 - `contextId` — which loaded context it comes from;
 - `snapshotImportedAt` — when that context was last imported, in ISO-8601 UTC; absent when the IDE does not know.
@@ -87,10 +93,30 @@ A recorded context is never live: when your sources changed after `snapshotImpor
 <summary>Example output (beanType = REPOSITORY, static model)</summary>
 
 ```json
-[
-  { "beanName": "orderRepository",     "className": "com.example.repo.OrderRepository",     "moduleName": "orders-service.main", "source": "STATIC" },
-  { "beanName": "orderItemRepository", "className": "com.example.repo.OrderItemRepository", "moduleName": "orders-service.main", "source": "STATIC" }
-]
+{
+  "status": "OK",
+  "revision": "3d72f18b4a69c052",
+  "totalCount": 2,
+  "offset": 0,
+  "truncated": false,
+  "nextOffset": null,
+  "beans": [
+    {
+      "beanName": "orderItemRepository",
+      "className": "com.example.repo.OrderItemRepository",
+      "moduleName": "orders-service.main",
+      "source": "STATIC",
+      "origin": "PROJECT"
+    },
+    {
+      "beanName": "orderRepository",
+      "className": "com.example.repo.OrderRepository",
+      "moduleName": "orders-service.main",
+      "source": "STATIC",
+      "origin": "PROJECT"
+    }
+  ]
+}
 ```
 </details>
 
@@ -98,25 +124,37 @@ A recorded context is never live: when your sources changed after `snapshotImpor
 <summary>Example output (beanType = COMPONENT, recorded context)</summary>
 
 ```json
-[
-  {
-    "beanName": "orderService",
-    "className": "com.example.service.OrderService",
-    "moduleName": "orders-service.main",
-    "source": "NATIVE_SNAPSHOT",
-    "contextId": "orders-service",
-    "snapshotImportedAt": "2026-10-01T18:42:07.412Z"
-  },
-  {
-    "beanName": "systemClock",
-    "className": "java.time.Clock",
-    "moduleName": "orders-service.main",
-    "source": "NATIVE_SNAPSHOT",
-    "contextId": "orders-service",
-    "snapshotImportedAt": "2026-10-01T18:42:07.412Z",
-    "limitations": ["ALIASES_NOT_EXPORTED"]
-  }
-]
+{
+  "status": "OK",
+  "revision": "921c0fd38a6e745b",
+  "totalCount": 2,
+  "offset": 0,
+  "truncated": false,
+  "nextOffset": null,
+  "beans": [
+    {
+      "beanName": "orderService",
+      "className": "com.example.service.OrderService",
+      "moduleName": "orders-service.main",
+      "source": "NATIVE_SNAPSHOT",
+      "contextId": "orders-service",
+      "snapshotImportedAt": "2026-10-01T18:42:07.412Z",
+      "origin": "PROJECT"
+    },
+    {
+      "beanName": "systemClock",
+      "className": "java.time.Clock",
+      "moduleName": "orders-service.main",
+      "source": "NATIVE_SNAPSHOT",
+      "contextId": "orders-service",
+      "snapshotImportedAt": "2026-10-01T18:42:07.412Z",
+      "limitations": [
+        "ALIASES_NOT_EXPORTED"
+      ],
+      "origin": "PROJECT"
+    }
+  ]
+}
 ```
 </details>
 
@@ -284,7 +322,7 @@ Read the two halves together: there is no bean, **and** the parameter does not n
 - `endpoints` is ordered by how closely each route answers the URL — an exact path, then one matching it as a pattern, then one merely containing it — and within each group **by path specificity, the way Spring ranks path patterns**: a literal route before a `{template}` one, fewer wildcards first, a `/**` catch-all last. A `/**` or a `{*name}` segment matches any number of segments, none included. So when routes with different paths match one URL, the first element is the one that dispatches. This is the answer to "`/orders/export` matches both `/orders/{id}` and `/orders/export`, which one runs?".
 - **The order says nothing about handlers that share a path.** Two handlers can map the same verb and path and differ only in `consumes`, `produces`, `headers` or `params` — say a `POST /api/orders/import` taking `application/json` and another taking `multipart/form-data`. Spring then picks one by the request's `Content-Type`, `Accept` or headers, not by position. Each record carries `consumes` and `produces` when its mapping declares media types, so such a pair reads as two handlers for two media types, not as a duplicate mapping. A record without them declares none and accepts any media type. `headers` and `params` conditions are not reported.
 - `truncated` is `true` when more than 50 routes matched and only the first 50 are listed; narrow the pattern.
-- `fullPath` is the path the application serves. A mapping declared with a configuration placeholder, such as `@RequestMapping("${shop.receipts-path:/r}")`, is reported with the placeholder replaced by its value from the module's configuration files — an active profile over the profile-less file, production over test resources — else by its default; a placeholder with neither stays as written. `pathTemplate` then carries the path as declared. The key is present only when the two differ, so an endpoint without a placeholder keeps its usual shape. The value is read from configuration files, not from a running application, so a profile or an environment variable can still override it at runtime. Placeholders are resolved for annotated controllers and OpenFeign clients, whose paths Spring resolves too; a JAX-RS, `@HttpExchange` or functional route is reported as declared.
+- `fullPath` is the path the application serves. A mapping declared with a configuration placeholder, such as `@RequestMapping("${shop.receipts-path:/r}")`, is reported with the placeholder replaced by its value from the module's configuration files — an active profile over the profile-less file, production over test resources — else by its default; a placeholder with neither stays as written. `pathTemplate` then carries the endpoint path with mapping prefixes and values joined and normalised, before configuration placeholders are resolved — not a verbatim annotation string. The key is present only when the two differ, so an endpoint without a placeholder keeps its usual shape. The value is read from configuration files, not from a running application, so a profile or an environment variable can still override it at runtime. Placeholders are resolved for annotated controllers and OpenFeign clients, whose paths Spring resolves too; a JAX-RS, `@HttpExchange` or functional route is reported as declared.
 - `line` is the line the handler's **name** is declared on, not the first line of its KDoc or Javadoc — the same line `explyt_trace_spring_call_chain` accepts and reports.
 - **A URL is read three ways, and the first reading a route answers wins** — unless only catch-all routes (`/**`, or a `{*name}` capture of the rest of the path) answer it. A later reading answered by a specific route wins over it, so with a declared `/shop` context path `/shop/actuator/health` finds the health endpoint even when a root `/**` controller exists; the catch-all answer is kept only when no reading has a specific one:
   1. as written;
@@ -445,7 +483,7 @@ Lists the HTTP endpoints of **one controller** (`controllerFilter`) or of the wh
 | `offset` / `limit` | Page through a large project — `limit` is 500 by default and at most 2000. |
 | `compact` | Omit `parameters` and `returnType` from every entry. |
 
-**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, parameters, return type, file location, endpoint type, `consumes`/`produces` when the mapping declares media types or an Actuator operation answers with some, and `producesSource`, `exposed` and `access` on an Actuator record — in the compact form too), `totalCount` (how many matched the filters), `offset` (the index this page starts at), and `truncated` (`true` when more matches remain after this page). Two handlers sharing a path and a verb are told apart by `consumes` and `produces`, not by their order. Parameters are extracted the same way as in [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), so `source` and `required` follow the same rules, and a Kotlin `suspend` handler is reported without its continuation and with its declared return type. `fullPath` has configuration placeholders resolved, and `pathTemplate` carries the declaration only when it differs, exactly as in [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) — in the compact form too. When `truncated` is `true`, either narrow the result with the filters or request the next page with `offset` + the number of endpoints returned. The listing covers HTTP handlers only: endpoints declared in an OpenAPI document, message-broker listeners and event listeners are left out, although [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) finds them.
+**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, parameters, return type, file location, endpoint type, `consumes`/`produces` when the mapping declares media types or an Actuator operation answers with some, and `producesSource`, `exposed` and `access` on an Actuator record — in the compact form too), `totalCount` (how many matched the filters), `offset` (the index this page starts at), and `truncated` (`true` when more matches remain after this page). Two handlers sharing a path and a verb are told apart by `consumes` and `produces`, not by their order. Parameters are extracted the same way as in [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), so `source` and `required` follow the same rules, and a Kotlin `suspend` handler is reported without its continuation and with its declared return type. `fullPath` has configuration placeholders resolved, and `pathTemplate` carries the joined, normalised path before placeholder resolution only when it differs, exactly as in [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) — in the compact form too. When `truncated` is `true`, either narrow the result with the filters or request the next page with `offset` + the number of endpoints returned. The listing covers HTTP handlers only: endpoints declared in an OpenAPI document, message-broker listeners and event listeners are left out, although [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) finds them.
 
 > **Reach for `compact` on the first call.** The `parameters` arrays are the bulk of the payload — on a 136-endpoint project the full form is roughly 120 KB of single-line JSON, which a line-based reader cannot chunk — and the filters cannot help you before you know which controllers exist. `compact` omits `parameters` and `returnType` (**absent**, not empty, so a projection is never mistaken for an endpoint that takes no parameters) and skips computing them, so it is faster as well as smaller. Then call `explyt_get_spring_endpoint_contract` on the handful of endpoints you actually care about.
 
@@ -651,7 +689,7 @@ Each parameter carries a `source` saying what binds it:
 |---|---|---|
 | `PATH`, `QUERY`, `PART`, `BODY`, `HEADER`, `COOKIE`, `MODEL` | The matching Spring annotation. `PART` is a multipart part: a `@RequestPart`, or a `@RequestParam` of a `MultipartFile` or `Part` type in a servlet application. | `name` is the **wire** name, not the Java one — `@CookieValue("sid") String sessionId` is reported as `sid`. `required` is what the annotation declares, except for a `@RequestParam` (`QUERY`, or `PART` for a multipart value) and a `@RequestHeader` (`HEADER`): there it is `false` whenever Spring accepts a request without the value — a `defaultValue` (whatever `required` says), an `Optional`, a `@Nullable` parameter, a Kotlin nullable type or a Kotlin default value. `defaultValue` carries the declared default, `null` when there is none. |
 | `QUERY`, `MODEL` without an annotation | Spring's own default for a parameter no annotation claims: `QUERY`, named after the parameter, when its type is simple, and `MODEL` — a form or query object bound field by field — for any other type, a `List` included. | `required` is `null`. |
-| `FRAMEWORK` | The container — `WebRequest`, `Principal`, `Locale`, `Errors`, servlet types, an unannotated `Map`, … | `required` is `null`. |
+| `FRAMEWORK` | The container, according to the servlet MVC or WebFlux resolver table below — not every framework type on the classpath. | `required` is `null`. |
 | `UNKNOWN` | A parameter whose binding cannot be told: its type does not resolve, it carries an annotation a project-local `HandlerMethodArgumentResolver` may claim, or it is `HttpEntity`, `Pageable` or `Sort`. | `required` is `null`. |
 
 > **`UNKNOWN` does not mean "ignore this".** It means the parameter exists and its wire format has to be read from the source. This matters for auditing: a parameter that is simply *missing* from a contract is indistinguishable from one that was never declared, and those have opposite meanings when the parameter is the one carrying authorization. Every declared parameter is now listed, so absence is real absence.
@@ -660,7 +698,19 @@ Each parameter carries a `source` saying what binds it:
 
 `required` is `null` wherever nothing declares it, rather than defaulting to a plausible-looking `true` or `false`.
 
-**An unannotated parameter is classified the way Spring binds it** — the tail of the resolver chain is the same on servlet MVC and WebFlux. A type is simple as Spring's `BeanUtils.isSimpleProperty` defines it: a primitive or its wrapper; `Enum`, `CharSequence`, `Number`, `Date`, `Temporal`, `ZoneId`, `TimeZone`, `File`, `Path`, `Charset`, `Currency` or `InetAddress` and their subtypes; exactly `URI`, `URL`, `UUID`, `Locale`, `Pattern` or `Class`; or an array of any of these. `Optional<T>` is read as `T`. So `int page` and `String[] tags` are `QUERY`, while `OrderFilter filter` and `List<String> tags` are `MODEL`. Validation, formatting and nullability annotations (`@Valid`, `@DateTimeFormat`, `@Nullable`, …) leave the default in place; any other annotation makes the parameter `UNKNOWN`, since a custom resolver may claim it. A project `HandlerMethodArgumentResolver` registered for a type can still claim a `QUERY` or `MODEL` parameter.
+**An unannotated parameter not claimed by the type-based rules below follows Spring’s default binding** — the tail of the resolver chain is the same on servlet MVC and WebFlux. A type is simple as Spring's `BeanUtils.isSimpleProperty` defines it: a primitive or its wrapper; `Enum`, `CharSequence`, `Number`, `Date`, `Temporal`, `ZoneId`, `TimeZone`, `File`, `Path`, `Charset`, `Currency` or `InetAddress` and their subtypes; exactly `URI`, `URL`, `UUID`, `Locale`, `Pattern` or `Class`; or an array of any of these. `Optional<T>` is read as `T`. So `int page` and `String[] tags` are `QUERY`, while `OrderFilter filter` and `List<String> tags` are `MODEL`. Validation, formatting and nullability annotations (`@Valid`, `@DateTimeFormat`, `@Nullable`, …) leave the default in place; any other annotation makes the parameter `UNKNOWN`, since a custom resolver may claim it. A project `HandlerMethodArgumentResolver` registered for a type can still claim a `QUERY` or `MODEL` parameter.
+
+**Framework-supplied means a resolver accepts this type on this stack.** Subtypes are accepted only where Spring accepts them; exact-type rules do not automatically include subclasses.
+
+| Stack | Resolver classification |
+|---|---|
+| Servlet MVC | `WebRequest`, `ServletRequest`/`ServletResponse`, `MultipartRequest`, `HttpSession`, `PushBuilder`, `Principal`, streams/readers/writers, `Model`, `RedirectAttributes` and `Errors` accept subtypes as `FRAMEWORK`. `HttpMethod`, `Locale`, `TimeZone`, `ZoneId` and `ServletUriComponentsBuilder` require an exact type. |
+| WebFlux | `ServerWebExchange`, reactive `ServerHttpRequest`/`ServerHttpResponse`, `WebSession`, `Principal`, `Errors` and `Model` accept subtypes as `FRAMEWORK`. `HttpMethod`, `Locale`, `TimeZone`, `ZoneId` and `UriBuilder` require an exact type. Servlet request/session/response types are not framework-supplied on this stack: a resolved, otherwise unclaimed complex type falls to `MODEL`. `ModelMap` and its subtypes are `UNKNOWN`. |
+| Both | Exact `SessionStatus` and `UriComponentsBuilder` are `FRAMEWORK`; Spring 7’s exact `SemanticApiVersionParser.Version` is too, including `Optional<Version>`. WebFlux also accepts a reactive adapter wrapper around `WebSession`, `Principal` or `Errors`, such as `Mono<WebSession>`. |
+
+An unannotated servlet multipart `Part` is `PART`, not `FRAMEWORK`; outside a known servlet stack it is `UNKNOWN`. Exact-type rules matter: `SimpleTimeZone` and `ZoneOffset` fall through to simple-value `QUERY`, not `FRAMEWORK`.
+
+**Map arguments require no runtime-visible parameter annotation.** On servlet MVC, exact `Map` and `ModelMap` subtypes are `FRAMEWORK`, but a plain `HashMap` falls to `MODEL`. On WebFlux, `Map` subtypes other than `ModelMap` are `FRAMEWORK`, including `HashMap`. A runtime-retained annotation applicable to a parameter prevents this Map rule: `@Valid Map` falls to `MODEL`, and `@MatrixVariable Map` is `UNKNOWN`. JSpecify type-use nullness and Lombok class-retained nullness do not count as runtime parameter annotations; Kotlin’s synthetic nullness does not disqualify a plain Map either.
 
 **A mapping declared on an implemented interface** is served by the controller method that overrides it, so the contract points at that override. Its bindings are read the way Spring's `AnnotatedMethod` reads them: a parameter annotation declared on the interface method — `@RequestPart`, `@CookieValue("sid")` under its wire name, or an annotation a custom resolver may claim, which makes the parameter `UNKNOWN` — counts as if written on the override, and `consumes`/`produces` come from the interface's mapping.
 
@@ -743,8 +793,6 @@ data class OrderSummary(
 </details>
 
 **An application-configured mapper makes the naming unknown.** When the application's production sources declare an `ObjectMapper`, a mapper builder or a builder customizer bean, Boot yields to it and what it sets is not read: `namingStrategy` is `UNKNOWN` and `namingStrategySource` names that declaration.
-
-**WebFlux-supplied arguments are `FRAMEWORK`** in a reactive application: `ServerWebExchange`, `ServerHttpRequest`, `ServerHttpResponse`, `WebSession`, `UriBuilder`, and `WebSession`, `Principal` or `Errors` wrapped in a reactive type such as `Mono`.
 
 #### Service calls
 
