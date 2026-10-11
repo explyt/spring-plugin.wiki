@@ -44,7 +44,7 @@ A MockMvc or WebTestClient URL in a test resolves to an Actuator endpoint like a
 
 When an operation declares no media types, the endpoint reports the ones Boot answers with: the Actuator v3 and v2 JSON types and `application/json`, nothing for a `void` operation, and `application/octet-stream` for a `Resource`. A declared `produces` or `producesFrom` wins over these defaults.
 
-Boot serves an operation only when two independent conditions hold, and both are read from the configuration:
+Provided the endpoint bean exists, Boot serves an operation only when two independent configuration gates pass:
 
 - **exposure** — `management.endpoints.web.exposure.include` and `exclude`, read the way Boot reads them: an exclusion always wins, an empty `include` means `health` alone, `*` means every endpoint, and `heap-dump` matches `heapdump`;
 - **access** — `management.endpoint.<id>.access`, else `management.endpoints.access.default`, else the endpoint's declared default, capped by `management.endpoints.access.max-permitted`; the legacy `enabled` keys are read too. `shutdown` and `heapdump` declare no access, so they answer 404 even when `exposure.include: "*"` exposes them, and under `read-only` access a write or delete operation is not served.
@@ -52,7 +52,7 @@ Boot serves an operation only when two independent conditions hold, and both are
 The result is shown, never used to hide anything:
 
 - the tool window lists an operation the configuration does not publish in grey, with the note *not exposed over HTTP*, one without access with *access none*, and one that depends on a value it cannot read, such as an unresolved placeholder, with *exposure unknown* or *access unknown*;
-- the MCP tools report the same facts as `exposed` and `access`.
+- the MCP tools report the same facts as `exposed` and `access`; these are not proof of bean existence. A project Actuator endpoint whose bean is excluded or undecidable stays listed with `beanCondition` describing that verdict (see [MCP Actuator endpoints](MCP-Tools#actuator-endpoints)).
 
 A profile or an environment variable can change exposure and access when the application runs, which is why such an endpoint stays listed.
 

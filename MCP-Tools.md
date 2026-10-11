@@ -183,6 +183,10 @@ Passing both a selector and a file, or neither, is refused as `INVALID_ARGUMENT`
 
 **Outcomes.** Uncertainty outranks counting: if the match could not be computed completely (`matchCompleteness: PARTIAL`), the outcome is `INDETERMINATE` whatever the number of candidates, and `model.limitations` says why.
 
+**Static bean conditions.** A matching candidate whose `@Conditional` or `@Profile` cannot be decided carries `condition` with `state: UNDECIDED`, all undecided `reasons`, and `annotation`, `carrier` and `detail` from the first undecided condition. It makes the answer `PARTIAL` / `INDETERMINATE`, with `CONDITIONS_UNDECIDED` (and `PROFILE_NOT_DECIDABLE` for an undecidable profile) in `model.limitations`. With bean condition evaluation disabled in the settings, the limitations include `CONDITIONS_NOT_EVALUATED` instead.
+
+Matching beans excluded by `@Conditional` other than `@Profile` do not count toward the outcome or active `totalCount`: when any match, `inactiveCount` reports their count on every page. On the first page only, `inactiveCandidates` samples at most three, each with `condition: {state: INACTIVE, annotation, carrier, detail}`; the sample uses at most half of `maxChars`, may be absent if none fit, and `inactiveCandidatesTruncated: true` says not all were included. Beans inactive by `@Profile` are filtered earlier and are not listed. Native snapshot answers are unchanged.
+
 **The uncertainty belongs to this query, not to the whole snapshot.** A recorded context can hold beans whose class no longer resolves — renamed or deleted since the import. Such a record makes the answer `PARTIAL` only if it **could answer the query**. That is decided by the fully qualified type the context recorded for the bean, never by a simple name. The record counts when:
 
 - the context recorded no type for it;
@@ -201,7 +205,7 @@ Any other unreadable record is left out, so a stale bean elsewhere does not turn
 
 Three answers are easy to confuse and mean different things:
 
-- `NONE` / `NO_CANDIDATE` — **nothing matched in this model.** Not proof that no declaration exists anywhere: a bean excluded by a condition, or one belonging to another application, is simply not in this set.
+- `NONE` / `NO_CANDIDATE` — **nothing matched in this model.** Not proof that no declaration exists anywhere: a bean excluded by a condition is not an active candidate (see `inactiveCount` above), and one belonging to another application is outside this set.
 - `INDETERMINATE` — **not established.** A subtype that could not be resolved, an unsupported form, an identity a native export did not preserve. The known candidates are still returned; the verdict is withheld rather than guessed.
 - `CANDIDATE_SET` describes what a `List<T>` would receive in this model, and `DEFERRED` says an `ObjectProvider<T>` resolves later — neither is "ambiguous", and neither promises that a later `getObject()` succeeds.
 
@@ -290,11 +294,30 @@ A type search returns **every** compatible bean: `@Primary` does not shorten an 
   "offset": 0,
   "truncated": false,
   "nextOffset": null,
-  "candidates": []
+  "candidates": [],
+  "inactiveCount": 1,
+  "inactiveCandidates": [
+    {
+      "id": "b-conditional-clock",
+      "name": "systemClock",
+      "type": "java.time.Clock",
+      "kind": "BEAN_METHOD",
+      "declaration": {
+        "filePath": "src/main/java/com/example/config/TimeConfig.java",
+        "line": 18
+      },
+      "condition": {
+        "state": "INACTIVE",
+        "annotation": "org.springframework.boot.autoconfigure.condition.ConditionalOnProperty",
+        "carrier": "com.example.config.TimeConfig#systemClock",
+        "detail": "clock.enabled is missing"
+      }
+    }
+  ]
 }
 ```
 
-Read the two halves together: there is no bean, **and** the parameter does not need one. The same parameter with one matching bean answers `RESOLVED` — a default does not stop Spring from injecting.
+Read the two halves together: there is no active bean, **and** the parameter does not need one. The excluded clock appears separately in `inactiveCandidates` and does not change `NO_CANDIDATE`. The same parameter with one matching bean answers `RESOLVED` — a default does not stop Spring from injecting.
 </details>
 
 > **Not supported.** Reverse lookup — "which injection points consume this bean?" — is not part of this tool, and no answer here promises anything about a running container.
@@ -483,7 +506,7 @@ Lists the HTTP endpoints of **one controller** (`controllerFilter`) or of the wh
 | `offset` / `limit` | Page through a large project — `limit` is 500 by default and at most 2000. |
 | `compact` | Omit `parameters` and `returnType` from every entry. |
 
-**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, parameters, return type, file location, endpoint type, `consumes`/`produces` when the mapping declares media types or an Actuator operation answers with some, and `producesSource`, `exposed` and `access` on an Actuator record — in the compact form too), `totalCount` (how many matched the filters), `offset` (the index this page starts at), and `truncated` (`true` when more matches remain after this page). Two handlers sharing a path and a verb are told apart by `consumes` and `produces`, not by their order. Parameters are extracted the same way as in [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), so `source` and `required` follow the same rules, and a Kotlin `suspend` handler is reported without its continuation and with its declared return type. `fullPath` has configuration placeholders resolved, and `pathTemplate` carries the joined, normalised path before placeholder resolution only when it differs, exactly as in [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) — in the compact form too. When `truncated` is `true`, either narrow the result with the filters or request the next page with `offset` + the number of endpoints returned. The listing covers HTTP handlers only: endpoints declared in an OpenAPI document, message-broker listeners and event listeners are left out, although [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) finds them.
+**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, parameters, return type, file location, endpoint type, `consumes`/`produces` when the mapping declares media types or an Actuator operation answers with some, and `producesSource`, `exposed` and `access` on an Actuator record, plus `beanCondition` when its bean is inactive or undecidable — in the compact form too), `totalCount` (how many matched the filters), `offset` (the index this page starts at), and `truncated` (`true` when more matches remain after this page). Two handlers sharing a path and a verb are told apart by `consumes` and `produces`, not by their order. Parameters are extracted the same way as in [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), so `source` and `required` follow the same rules, and a Kotlin `suspend` handler is reported without its continuation and with its declared return type. `fullPath` has configuration placeholders resolved, and `pathTemplate` carries the joined, normalised path before placeholder resolution only when it differs, exactly as in [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) — in the compact form too. When `truncated` is `true`, either narrow the result with the filters or request the next page with `offset` + the number of endpoints returned. The listing covers HTTP handlers only: endpoints declared in an OpenAPI document, message-broker listeners and event listeners are left out, although [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) finds them.
 
 > **Reach for `compact` on the first call.** The `parameters` arrays are the bulk of the payload — on a 136-endpoint project the full form is roughly 120 KB of single-line JSON, which a line-based reader cannot chunk — and the filters cannot help you before you know which controllers exist. `compact` omits `parameters` and `returnType` (**absent**, not empty, so a projection is never mistaken for an endpoint that takes no parameters) and skips computing them, so it is faster as well as smaller. Then call `explyt_get_spring_endpoint_contract` on the handful of endpoints you actually care about.
 
@@ -640,7 +663,9 @@ Each operation is one entry, under `management.endpoints.web.base-path` (`/actua
 
 A legacy `enabled` value reads `true` as `UNRESTRICTED` and `false` as `NONE`; setting an `access` key together with its legacy twin makes Boot refuse to start, so that configuration reads `UNKNOWN`, as does a value the IDE cannot read. Under `READ_ONLY` Boot serves read operations alone, so a write or delete operation of that endpoint reads `NONE` while its read operations read `READ_ONLY`. Before Boot 3.4 there are no `access` keys, and only the legacy ones decide.
 
-**Exposure and access are independent gates.** Boot serves an operation only when it passes both: an exposed operation with `access: NONE` answers 404, and so does an unexposed one with `UNRESTRICTED`. With `exposure.include: "*"`, `shutdown` is `EXPOSED` and `NONE` at once until `management.endpoint.shutdown.access` grants it.
+**Exposure and access are independent configuration gates, not proof of bean existence.** Provided the endpoint bean exists, Boot serves an operation only when it passes both: an exposed operation with `access: NONE` answers 404, and so does an unexposed one with `UNRESTRICTED`. With `exposure.include: "*"`, `shutdown` is `EXPOSED` and `NONE` at once until `management.endpoint.shutdown.access` grants it.
+
+**`beanCondition` describes the bean separately.** In all three endpoint tools — find (including `nearestByPrefix`), list (compact and full), and contract — a project Actuator endpoint stays listed when a condition excludes its bean, with `beanCondition: {state: INACTIVE, annotation, carrier, detail}` naming the excluding condition. An undecidable bean has `state: UNDECIDED` and `reasons` for every undecided condition; `annotation`, `carrier` and `detail` describe the first undecided condition. The key is absent for an active bean, when no verdict exists (including built-ins and non-Actuator endpoints), and when bean condition evaluation is disabled in the settings. `exposed` and `access` describe configured exposure and access, not whether the bean exists.
 
 **Nothing is hidden.** Exposure and access are read from configuration files, and a profile or an environment variable can change them at run time, so an endpoint that is not exposed or has no access is listed and found like any other — read `exposed` and `access` instead of concluding that the endpoint does not exist.
 
@@ -677,11 +702,11 @@ A legacy `enabled` value reads `true` as `UNRESTRICTED` and `false` as `NONE`; s
 }
 ```
 
-The endpoint exists and has access, but a request to it answers 404 until `info` is added to `management.endpoints.web.exposure.include`. A built-in endpoint is declared in a library, so `filePath` is `null` and `library` names the jar instead. Built-in endpoints are listed even when the Actuator starter is a `runtimeOnly` dependency.
+The configuration grants access, but does not expose the endpoint: a request answers 404 until `info` is added to `management.endpoints.web.exposure.include`. A built-in endpoint is declared in a library, so `filePath` is `null` and `library` names the jar instead. Built-in endpoints are listed even when the Actuator starter is a `runtimeOnly` dependency.
 </details>
 
 ### `explyt_get_spring_endpoint_contract`
-Returns the **full API contract** for one endpoint — ideal for backend/frontend integration work. Includes **every declared handler parameter** with its type, the **response schema as Jackson writes it, recursively expanded up to 3 levels** (see [Response schema](#response-schema)), the `produces`/`consumes` media types — always present here, empty when the mapping declares none — and the calls the handler makes on injected project beans (see [Service calls](#service-calls)). An [Actuator](#actuator-endpoints) contract also carries `producesSource`, `exposed` and `access`.
+Returns the **full API contract** for one endpoint — ideal for backend/frontend integration work. Includes **every declared handler parameter** with its type, the **response schema as Jackson writes it, recursively expanded up to 3 levels** (see [Response schema](#response-schema)), the `produces`/`consumes` media types — always present here, empty when the mapping declares none — and the calls the handler makes on injected project beans (see [Service calls](#service-calls)). An [Actuator](#actuator-endpoints) contract also carries `producesSource`, `exposed` and `access`, plus `beanCondition` when its bean is inactive or undecidable.
 
 Each parameter carries a `source` saying what binds it:
 
@@ -741,7 +766,14 @@ A **Kotlin `suspend` handler** is read through its declaration: the coroutine co
   - with a `@JsonValue` method, field or Kotlin property, `jsonValue` names that member and `valueType` its type. The values are computed in code, so `enumValues` is deliberately absent rather than guessed. `enumConstants` lists the Java constant names, so a client knows how many variants there are — they are **not** the wire values. A plain enum has no `enumConstants`: its `enumValues` already are the wire values.
   - a naming strategy does not rename enum values: Jackson writes the constant, not a property.
 - **A non-generic library class is described like a project DTO**, for example Actuator `LoggersEndpoint.LoggersDescriptor` or Spring `ProblemDetail`, subject to the omissions below. A library Java bean exposes only public getters and public fields, not a fallback through private fields.
-- **A container is described by its payload, its first type argument:** library `java.`/`kotlin.` types, generic `org.springframework.` types such as `ResponseEntity<T>` and `Page<T>`, and Reactor `Mono`/`Flux` and Kotlin `Flow`. Types such as `String` or `Instant` without a type argument have no schema of their own. `Page<T>` describes its content type, **not the page envelope Spring Data writes**; this approximation is tracked in [#557](https://github.com/explyt/spring-plugin/issues/557). A class declared in the project is never a container, even under `org.springframework.`.
+- **A container is described by its payload, its first type argument:** library `java.`/`kotlin.` types, generic `org.springframework.` types such as `ResponseEntity<T>`, and Reactor `Mono`/`Flux` and Kotlin `Flow`. Spring Data `Page`/`Slice` are exceptions described by their wire envelopes below. Types such as `String` or `Instant` without a type argument have no schema of their own. A class declared in the project is never a container, even under `org.springframework.`.
+- **Spring Data `Page` and `Slice` describe the wire envelope**, with `content` carrying the element schema, rather than reducing the response to its element type:
+  - `wireShape: PAGE_DIRECT` has the 11 `PageImpl` keys: `content`, `pageable`, `totalPages`, `totalElements`, `last`, `size`, `number`, `sort`, `numberOfElements`, `first`, `empty`. Nested `pageable` describes `pageNumber`, `pageSize`, `sort`, `offset`, `paged`, `unpaged`; nested `sort` describes `empty`, `sorted`, `unsorted`, within the schema depth limit.
+  - `wireShape: PAGED_MODEL` describes `{content, page: {size, number, totalElements, totalPages}}` under `VIA_DTO`.
+  - `wireShape: SLICE_DIRECT` describes the direct slice envelope: the same keys as `PAGE_DIRECT` without `totalElements` and `totalPages`.
+  - `wireShapeSource` names where the page mode was read: `@EnableSpringDataWebSupport on <class>`, `spring.data.web.pageable.serialization-mode`, `DEFAULT`, or `UNKNOWN`. On a servlet application, a production `@EnableSpringDataWebSupport` overrides the property; if several declare a mode, any `VIA_DTO` wins. Otherwise the property is read with the same profile and placeholder rules as `@ConditionalOnProperty`; parsing ignores case and non-alphanumeric separators. On WebFlux the property is ignored, and the annotation makes the mode `UNKNOWN`. An unreadable mode reports `UNKNOWN` with the `PAGE_DIRECT` shape, not a guarantee of the runtime shape. Slices have no page-mode source.
+  - `wireShapeAssumed: true` marks a declared `Page` or `Slice` taken for `PageImpl` or `SliceImpl`, and the nested `pageable` schema, since `Pageable.unpaged()` writes the string `INSTANCE` instead. The flag is absent when that assumption is not made.
+  - `VIA_DTO` also wraps `PageImpl` subclasses, removing their extra getters from the response; otherwise they keep `PAGE_DIRECT` under their own class name, with their own getters after the page keys. Custom implementations of `Page` and `SliceImpl` subclasses stay direct; a declared `Page` cannot reveal a custom runtime implementation. A directly returned `PagedModel<T>` is still reduced to its element type, not described as this envelope; that and the remaining limitations are tracked in [#639](https://github.com/explyt/spring-plugin/issues/639).
 - **Polymorphic project types describe their Jackson variants.** An abstract, interface, sealed or `@JsonSubTypes` type carries `polymorphic: true`. When `@JsonTypeInfo` applies, `discriminator` has `use`, `include` and `property`; `property` is omitted for `WRAPPER_OBJECT` and `WRAPPER_ARRAY`, while `include` and `property` are omitted for `DEDUCTION`, and `NONE` produces no discriminator. A subtype annotation with `use = NONE` overrides inherited type information. `variants` lists known Kotlin sealed subclasses and `@JsonSubTypes` entries with their Jackson `typeId`; Java `permits` subclasses are not listed. Variants beyond the three-level schema depth are stubs with `className`, `typeId` and `schemaOmitted: DEPTH_LIMIT`. For example, a sealed `Payment` response can expose its wire variants as follows:
 
 ```json
@@ -766,9 +798,9 @@ A **Kotlin `suspend` handler** is read through its declaration: the coroutine co
   7. `NO_VISIBLE_PROPERTIES` — none of the above applies, but reading its visible properties produces no fields.
 - **`ProblemDetail` has the five RFC 9457 members** — `type`, `title`, `status`, `detail` and `instance` — plus `additionalProperties: true`. Spring's Jackson mixin writes its extension-map entries alongside those members: there is **no `properties` field** in the schema. This flag is currently modeled for `ProblemDetail`, not arbitrary `@JsonAnyGetter` declarations.
 
-The contract tool's description states:
+In short, the contract tool describes:
 
-> a non-generic library class such as an Actuator descriptor is expanded like a project DTO, and a library object type that is not carries 'schemaOmitted': LIBRARY_INFRASTRUCTURE, JSON_TREE, CUSTOM_SERIALIZATION, MAP_TYPE, COLLECTION_TYPE, ABSTRACT_TYPE or NO_VISIBLE_PROPERTIES; 'additionalProperties': true when a @JsonAnyGetter map, such as ProblemDetail's, is written next to the fields; a `Page<T>` is described by its content type, an approximation of the page Spring Data writes
+> a non-generic library class such as an Actuator descriptor is expanded like a project DTO, and a library object type that is not carries 'schemaOmitted': LIBRARY_INFRASTRUCTURE, JSON_TREE, CUSTOM_SERIALIZATION, MAP_TYPE, COLLECTION_TYPE, ABSTRACT_TYPE or NO_VISIBLE_PROPERTIES; 'additionalProperties': true when a @JsonAnyGetter map, such as ProblemDetail's, is written next to the fields; a Spring Data Page or Slice is described as Spring Data writes it, with `wireShape`, the page mode in `wireShapeSource`, and `wireShapeAssumed: true` when a declared Page or Slice is taken for PageImpl or SliceImpl, and on the pageable schema
 
 <details>
 <summary>Example <code>responseSchema</code> with a naming strategy, a renamed field and two enums</summary>
