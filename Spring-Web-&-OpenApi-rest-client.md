@@ -32,7 +32,7 @@ The same resolved paths are shown in the [Explyt Endpoints](Usage#explyt-endpoin
 
 Functional routes use the same prefix rule in the Kotlin DSL and the Java `RouterFunctions.Builder`. `RequestPredicates.path("/a")`, `path("/a")`, a string receiver, and composed `and` predicates such as `path("/a") and accept(…)` or `accept(…).and(path("/a"))` contribute `/a`; verb predicates such as `GET("/a").nest { … }` and `RequestPredicates.GET("/a")` do too. Path-free conditions — `accept`, `contentType`, `headers`, `method`/`methods`, `all`, `param`/`queryParam`, and Spring 7 `version` — keep the inner route path unchanged.
 
-A variable, helper, `or`, `negate`, or unresolved condition is undecidable: only that nest's routes are hidden, while sibling routes remain visible. A one-argument verb predicate is a condition, not a route, so it is not listed by itself. Java builder nesting is recognized, but its nested route currently has no `route` in the MCP call trace.
+A variable, helper, `or`, `negate`, or unresolved condition is undecidable: only that nest's routes are hidden, while sibling routes remain visible. A one-argument verb predicate is a condition, not a route, so it is not listed by itself. The Kotlin two-argument `path("/x", handler)` form is listed as a route accepting every HTTP method, because Spring builds it from `RequestPredicates.path("/x")`; enclosing `nest` prefixes apply. Java builder nesting is recognized, but its nested route currently has no `route` in the MCP call trace.
 
 ## Actuator endpoints are endpoints too
 
@@ -55,6 +55,12 @@ The result is shown, never used to hide anything:
 - the MCP tools report the same facts as `exposed` and `access`; these are not proof of bean existence. A project Actuator endpoint whose bean is excluded or undecidable stays listed with `beanCondition` describing that verdict (see [MCP Actuator endpoints](MCP-Tools#actuator-endpoints)).
 
 A profile or an environment variable can change exposure and access when the application runs, which is why such an endpoint stays listed.
+
+## Generate OpenAPI documentation from endpoints
+
+The **Generate OpenApi Doc** action is offered only for endpoints that declare an HTTP method. Kotlin router DSL routes created with two-argument `path("/x", handler)` are therefore shown in Endpoints and gutter navigation, but do not offer that action because they accept every HTTP method.
+
+The action reads and writes both JSON and YAML OpenAPI documents. When the endpoint path already exists, it appends only operations missing from that path and keeps existing operations. Template parameter names do not prevent a match: `/items/{id}` and `/items/{itemId}` are treated as the same path, and the names already used by the specification are preserved. Flow-style YAML and documents whose `paths` value is not an object are left untouched.
 
 ## Kotlin `suspend` handlers
 
