@@ -40,7 +40,7 @@ Spring Boot's built-in Actuator endpoints — `health`, `info`, `metrics`, `logg
 
 Project `@Endpoint` classes in a dependency module are discovered even when that module’s Actuator dependency is non-exported `implementation` and the application has Actuator only as `runtimeOnly`: the application lists the endpoint once, and `management.endpoint.<id>.access` resolves when the Actuator access API is available.
 
-A MockMvc or WebTestClient URL in a test resolves to an Actuator endpoint like any other: `get("/actuator/health")` navigates to it, under the application's base path too. A test module without an application of its own resolves through the application module it depends on, and endpoints of two different applications at one URL stay ambiguous. A project `@Endpoint` operation has an Endpoint Actions gutter listing the [test requests](#test-requests-count-as-endpoint-usages) to it; "Add endpoint to OpenAPI" is not offered there.
+A MockMvc or WebTestClient URL in a test resolves to an Actuator endpoint like any other: `get("/actuator/health")` navigates to it, under the application's base path too. A test module without an application of its own resolves through the application module it depends on, and endpoints of two different applications at one URL stay ambiguous. A project `@Endpoint` operation has an Endpoint Actions gutter listing the [test requests](#test-requests-count-as-endpoint-usages) to it; "Generate OpenApi Doc" is not offered there.
 
 When an operation declares no media types, the endpoint reports the ones Boot answers with: the Actuator v3 and v2 JSON types and `application/json`, nothing for a `void` operation, and `application/octet-stream` for a `Resource`. A declared `produces` or `producesFrom` wins over these defaults.
 
@@ -58,15 +58,15 @@ A profile or an environment variable can change exposure and access when the app
 
 ## Generate OpenAPI documentation from endpoints
 
-The **Generate OpenApi Doc** action is offered only for endpoints that declare an HTTP method. Kotlin router DSL routes created with two-argument `path("/x", handler)` are therefore shown in Endpoints and gutter navigation, but do not offer that action because they accept every HTTP method.
+The **Generate OpenApi Doc** action of the endpoint gutter writes one operation per HTTP method. A route that answers any HTTP method — a bare `@RequestMapping("/x")`, a Kotlin two-argument `path("/x", handler)` or an `@HttpExchange` without a method — is described the way springdoc describes it: as seven operations, `get`, `post`, `put`, `patch`, `delete`, `options` and `head`, without `trace`. The action is offered while one of them is not yet documented for the path, and it adds only the missing ones. When a handler of the same module that lists its verbs serves the same path, such as `@GetMapping("/x")` next to `@RequestMapping("/x")`, Spring sends that verb to the listed handler, so its operation belongs to that handler and every operation is written once. The project action **Generate OpenApi Specification** and the Swagger UI opened from the gutter describe such routes the same way.
 
-The action reads and writes both JSON and YAML OpenAPI documents. When the endpoint path already exists, it appends only operations missing from that path and keeps existing operations. Template parameter names do not prevent a match: `/items/{id}` and `/items/{itemId}` are treated as the same path, and the names already used by the specification are preserved. Flow-style YAML and documents whose `paths` value is not an object are left untouched.
+The action reads and writes both JSON and YAML OpenAPI documents. When the endpoint path already exists, it appends only operations missing from that path and keeps existing operations. Template parameter names do not prevent a match: `/items/{id}` and `/items/{itemId}` are treated as the same path, and the names already used by the specification are preserved. **Generate OpenApi Specification** groups handlers by the path as written, so there `/items/{id}` and `/items/{itemId}` stay two path keys. Flow-style YAML and documents whose `paths` value is not an object are left untouched.
 
 ## Kotlin `suspend` handlers
 
 A Kotlin `suspend` function compiles to a method with one more, last parameter — the coroutine continuation — and the return type `Object`. Spring supplies the continuation itself and answers with the type the function declares, and so does the plugin:
 
-- the endpoint gutter's "Add endpoint to OpenAPI", "Run in Swagger" and the generated OpenAPI describe the response of `suspend fun find(@PathVariable id: Long): ResponseEntity<OrderResponse>` as `OrderResponse`, not as `object`; a `suspend` function returning `Unit` has no response body, like a non-`suspend` one;
+- the endpoint gutter's "Generate OpenApi Doc", the "Open in Swagger UI" gutter and the generated OpenAPI describe the response of `suspend fun find(@PathVariable id: Long): ResponseEntity<OrderResponse>` as `OrderResponse`, not as `object`; a `suspend` function returning `Unit` has no response body, like a non-`suspend` one;
 - a Kotlin JAX-RS resource finds its request body — the un-annotated parameter — and never takes the continuation for it;
 - Retrofit and `@HttpExchange` `suspend` client methods are read the same way.
 
