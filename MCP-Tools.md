@@ -751,7 +751,7 @@ A **Kotlin `suspend` handler** is read through its declaration: the coroutine co
 
 An OpenFeign client method whose `@RequestMapping` names no `method` is listed with `httpMethods: ["GET"]`, the verb Feign sends for it.
 
-A Kotlin two-argument `path("/x", handler)` route is listed with `httpMethods: ["ALL"]`, and its contract includes the handler as a `serviceCalls` entry. A call-chain trace started at that route reports `ALL /x`. Because the route is not method-specific, it has no `testUrlReferences`; method-based test matching is not applied.
+A Kotlin two-argument `path("/x", handler)` route is listed with `httpMethods: ["ALL"]`, and its contract includes the handler as a `serviceCalls` entry. A call-chain trace started at that route reports `ALL /x`, and its `testUrlReferences` list the test requests to `/x` of every HTTP method.
 
 > **Why `required` follows Spring rather than the attribute.** `@RequestParam(required = true, defaultValue = "7d")` reads as mandatory, but Spring fills in `7d` and never rejects the request. A client or an OpenAPI description generated from `required: true` would make a caller send a value the endpoint does not need.
 
@@ -976,7 +976,7 @@ fun history(@PathVariable orderId: Long, request: HttpServletRequest): List<Orde
   - a library method called on an injected dependency, or on a local copy of one (see [Service calls](#service-calls)), e.g. `JdbcTemplate.queryForList` or `KafkaTemplate.send` — calls on an injected JDK or Kotlin type, such as a `Clock`, stay out;
   - a method the framework implements for a project interface, such as a Spring Data repository method. A query method declared in the repository and one inherited from `CrudRepository` look the same, named after the project repository: `OrderRepository.findById`.
 - **A method passed as a callable reference is a call.** `input.use(validator::validate)`, `orders.forEach(orderStore::save)` or `names.map(this::normalize)` is listed in `callsInto` at the reference's line, with the same `kind` a written-out call would have. A reference qualified by a type is followed when it reaches a project method — `lines.map(OrderLine::render)` is a `PROJECT` call — and left out like any library call otherwise, as `String::trim` is. Property references (`OrderLine::label`) and constructor references (`::OrderLine`) are not calls.
-- **A trace can start at a functional route.** Given a line that registers a route of `coRouter`, `router` or `RouterFunctions.route()` in a `@Bean` factory, the trace starts at the referenced handler method, or at the factory with only the route lambda's calls. The starting node carries `route`, such as `"GET /api/orders"`, including readable enclosing Kotlin `nest` prefixes. A Kotlin two-argument `path("/x", handler)` route reads `"ALL /x"` and has no `testUrlReferences`, because test URL matching requires a specific method. Method-specific routes list matching test requests. A Java builder nested route or a route under an unreadable Kotlin prefix has neither `route` nor `testUrlReferences`.
+- **A trace can start at a functional route.** Given a line that registers a route of `coRouter`, `router` or `RouterFunctions.route()` in a `@Bean` factory, the trace starts at the referenced handler method, or at the factory with only the route lambda's calls. The starting node carries `route`, such as `"GET /api/orders"`, including readable enclosing Kotlin `nest` prefixes. A Kotlin two-argument `path("/x", handler)` route reads `"ALL /x"` and lists test requests of every HTTP method in `testUrlReferences`; a method-specific route lists only requests of its own methods. A Java builder nested route or a route under an unreadable Kotlin prefix has neither `route` nor `testUrlReferences`.
 - **Interfaces are followed to their implementations.** A call written against an interface or an abstract method is followed to every implementation in the project, and `via` names the method it was written against.
 - **`depth` counts calls into other classes** (default 3, at most 10). A call to the same class, a supertype, an enclosing or nested class such as a companion, or a top-level function of the same file is still the same unit of code: it costs nothing, and the method it reaches carries `reachedBy: INTERNAL`.
 - **The chain is capped at 50 methods**; `chainLimitReached` is `true` when reachable methods were left out.
@@ -1139,7 +1139,7 @@ Each `chain` node carries:
   - `node` — the `id` of the chain node it reaches, `null` for an `EXTERNAL` call or a method the trace did not expand;
   - `via` — the interface method it was written against;
 - `testReferences` and `testUrlReferences` — see `includeTests` above;
-- `route` — on the starting node of a trace started at a functional route, its verb and path; `ALL /x` for a Kotlin two-argument `path("/x", handler)` route; absent otherwise. An all-method route has no `testUrlReferences` because test URL matching is method-based.
+- `route` — on the starting node of a trace started at a functional route, its verb and path; `ALL /x` for a Kotlin two-argument `path("/x", handler)` route; absent otherwise. `testUrlReferences` is absent on a trace started at a route only when the route's path or methods cannot be read.
 
 Methods are listed in the order they were expanded, nearest first, so a helper appears right after its caller.
 

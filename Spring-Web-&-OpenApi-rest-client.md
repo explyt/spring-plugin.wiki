@@ -72,7 +72,7 @@ A Kotlin `suspend` function compiles to a method with one more, last parameter �
 
 ## Test requests count as endpoint usages
 
-The endpoint gutter's **Navigate To Endpoint Usage** lists the tests that send a request to the endpoint, and the [MCP call trace](MCP-Tools#explyt_trace_spring_call_chain) reports the same requests as `testUrlReferences`. Actuator endpoints count the same way. Only the URL argument of a request call is read — a list of path-like strings handed to a classifier in a test is data, not a request, and is never listed.
+The endpoint gutter's **Navigate To Endpoint Usage** lists the tests that send a request to the endpoint, and the [MCP call trace](MCP-Tools#explyt_trace_spring_call_chain) reports the same requests as `testUrlReferences`. Actuator endpoints count the same way. A route that answers any HTTP method — a bare `@RequestMapping` or a Kotlin two-argument `path("/x", handler)` — counts requests of every verb; a route that lists its verbs counts only requests of those verbs. Only the URL argument of a request call is read — a list of path-like strings handed to a classifier in a test is data, not a request, and is never listed.
 
 | Client | Counts when the URL names | HTTP method read from |
 |---|---|---|
