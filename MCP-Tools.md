@@ -70,7 +70,7 @@ Returns the beans for a selected Spring Boot application, filtered by a bean typ
 **What the static model counts as a bean.** It follows Spring on the points that most often make a listing wrong, and `explyt_find_spring_bean` reads the same model:
 
 - `@Bean(name = …)` names the bean: the first name is the bean name and the others are aliases, and a `@Qualifier` with one of them matches it;
-- an overriding `@Bean` method and same-name overloads are one bean; two methods with different names that declare one bean name stay two records;
+- an overriding `@Bean` method and same-name overloads are one bean; two methods with different names that declare one bean name stay two records; an override in a subclass that narrows the return type keeps the name and annotations of the superclass declaration and is typed by the override's return type, so it autowires by that narrower type;
 - an abstract class without a `@Lookup` method and a non-static inner class are not beans, even when annotated as components; a component interface stays a candidate;
 - `@Profile` values are alternatives — the bean is active when any value, direct or from a meta-annotation, matches — and constants such as `Profiles.DEV` are read by their value;
 - `@ConditionalOnProperty` and `@ConditionalOnBooleanProperty` are evaluated as Spring Boot evaluates them against the module's configuration files, an active profile's file overriding the default one.
@@ -336,18 +336,18 @@ Read the two halves together: there is no active bean, **and** the parameter doe
 
 **Problem it solves.** A plain search for `orders/{orderId}/items` returns **0 results** when the path is composed from a class-level `@RequestMapping` plus a method-level `@GetMapping`. The agent then burns several calls guessing controller file names and reading them.
 
-**Input:** a `urlPattern`, an optional `httpMethod` filter (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD` or `OPTIONS`, case-insensitive; any other value is rejected, see [Choice arguments](#choice-arguments)), and the project path. Matching is forgiving — it matches against the **composed** path, supports substring matching, and ignores path-variable names (`{orderId}` matches `{id}` matches any segment).
+**Input:** a `urlPattern`, an optional `httpMethod` filter (`GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD` or `OPTIONS`, case-insensitive; any other value is rejected, see [Choice arguments](#choice-arguments)), the paging arguments `offset`, `maxChars` and `expectedRevision`, and the project path. Matching is forgiving — it matches against the **composed** path, supports substring matching, and ignores path-variable names (`{orderId}` matches `{id}` matches any segment).
 
 **A deployed URL can be pasted as is.** A URL copied from a browser, a log line or a curl — `https://shop.example.com/ctx/api/stores/42/orders/7/items?page=2` — is reduced to its request path: the scheme, host, query and fragment are ignored.
 
 **Matches across all endpoint types:** Spring MVC, WebFlux, JAX-RS, HttpExchange, OpenFeign, OpenAPI, message brokers (Kafka/RabbitMQ listeners), event listeners, and [Actuator](#actuator-endpoints) — the project's own `@Endpoint` classes and the built-in ones such as `/actuator/health`. An endpoint declared in an OpenAPI document is found with `endpointType: "OpenAPI"`, and its contract is `PARTIAL`. [`explyt_get_spring_http_endpoints`](#explyt_get_spring_http_endpoints) lists HTTP handlers only and leaves the OpenAPI, message-broker and event-listener endpoints out.
 
-**Returns** `{ totalCount, truncated, endpoints, basePath, assumedPrefix, sharedPrefix, nearestByPrefix }`.
+**Returns** `{ status, basePath, assumedPrefix, sharedPrefix, nearestByPrefix, revision, totalCount, offset, truncated, nextOffset, endpoints }`.
 
 - `endpointType` names the stack that serves the route. An annotated controller (`@RestController`, `@Controller`) is `Spring MVC` in a servlet application and `WebFlux` in a reactive one, decided the way Spring Boot decides it: a module is reactive only when `DispatcherHandler` is on its classpath without `DispatcherServlet`, so a classpath carrying both stacks — WebFlux kept only for `WebClient` — stays `Spring MVC`. A functional route is typed by the `RouterFunction` it builds.
 - `endpoints` is ordered by how closely each route answers the URL — an exact path, then one matching it as a pattern, then one merely containing it — and within each group **by path specificity, the way Spring ranks path patterns**: a literal route before a `{template}` one, fewer wildcards first, a `/**` catch-all last. A `/**` or a `{*name}` segment matches any number of segments, none included. So when routes with different paths match one URL, the first element is the one that dispatches. This is the answer to "`/orders/export` matches both `/orders/{id}` and `/orders/export`, which one runs?".
 - **The order says nothing about handlers that share a path.** Two handlers can map the same verb and path and differ only in `consumes`, `produces`, `headers` or `params` — say a `POST /api/orders/import` taking `application/json` and another taking `multipart/form-data`. Spring then picks one by the request's `Content-Type`, `Accept` or headers, not by position. Each record carries `consumes` and `produces` when its mapping declares media types, so such a pair reads as two handlers for two media types, not as a duplicate mapping. A record without them declares none and accepts any media type. `headers` and `params` conditions are not reported.
-- `truncated` is `true` when more than 50 routes matched and only the first 50 are listed; narrow the pattern.
+- **Budget and paging.** A page holds at most 50 endpoints within `maxChars` of compact JSON (range `512`–`16000`, 8000 by default) and can end earlier, because the budget is measured on the finished document. `totalCount` counts every matching endpoint and `truncated` is `true` when more remain after this page: repeat the call with `offset` = `nextOffset` and `expectedRevision` = `revision`, and every endpoint is reached page by page. `nextOffset` is `null` on the last page. Another `urlPattern` or `httpMethod`, or an edited project, answers `RESULT_CHANGED`; an `offset` above 0 without `expectedRevision` is refused as `INVALID_ARGUMENT`; one endpoint larger than `maxChars` answers `RESPONSE_TOO_LARGE`, naming the `maxChars` that fetches it. `nearestByPrefix` is served on the first page only, nearest routes first and as many as fit; `nearestByPrefixTruncated: true` says some were left out, and the key is absent otherwise.
 - `fullPath` is the path the application serves. A mapping declared with a configuration placeholder, such as `@RequestMapping("${shop.receipts-path:/r}")`, is reported with the placeholder replaced by its value from the module's configuration files — an active profile over the profile-less file, production over test resources — else by its default; a placeholder with neither stays as written. `pathTemplate` then carries the endpoint path with mapping prefixes and values joined and normalised, before configuration placeholders are resolved — not a verbatim annotation string. The key is present only when the two differ, so an endpoint without a placeholder keeps its usual shape. The value is read from configuration files, not from a running application, so a profile or an environment variable can still override it at runtime. Placeholders are resolved for annotated controllers and OpenFeign clients, whose paths Spring resolves too; a JAX-RS, `@HttpExchange` or functional route is reported as declared.
 - `line` is the line the handler's **name** is declared on, not the first line of its KDoc or Javadoc — the same line `explyt_trace_spring_call_chain` accepts and reports.
 - **A URL is read three ways, and the first reading a route answers wins** — unless only catch-all routes (`/**`, or a `{*name}` capture of the rest of the path) answer it. A later reading answered by a specific route wins over it, so with a declared `/shop` context path `/shop/actuator/health` finds the health endpoint even when a root `/**` controller exists; the catch-all answer is kept only when no reading has a specific one:
@@ -368,8 +368,12 @@ Read the two halves together: there is no active bean, **and** the parameter doe
 
 ```json
 {
+  "status": "OK",
+  "revision": "a41c07e95b2d8f63",
   "totalCount": 1,
+  "offset": 0,
   "truncated": false,
+  "nextOffset": null,
   "endpoints": [
     {
       "httpMethods": ["GET"],
@@ -400,8 +404,12 @@ Read the two halves together: there is no active bean, **and** the parameter doe
 
 ```json
 {
+  "status": "OK",
+  "revision": "7d2e94b0c3a1f586",
   "totalCount": 1,
+  "offset": 0,
   "truncated": false,
+  "nextOffset": null,
   "endpoints": [
     {
       "httpMethods": ["GET"],
@@ -432,8 +440,12 @@ Read the two halves together: there is no active bean, **and** the parameter doe
 
 ```json
 {
+  "status": "OK",
+  "revision": "c90b3e17d4a2f865",
   "totalCount": 1,
+  "offset": 0,
   "truncated": false,
+  "nextOffset": null,
   "endpoints": [
     {
       "httpMethods": ["GET"],
@@ -463,8 +475,12 @@ Read the two halves together: there is no active bean, **and** the parameter doe
 
 ```json
 {
+  "status": "OK",
+  "revision": "e5f82a1c09d7b364",
   "totalCount": 0,
+  "offset": 0,
   "truncated": false,
+  "nextOffset": null,
   "endpoints": [],
   "basePath": null,
   "assumedPrefix": null,
@@ -506,21 +522,26 @@ Lists the HTTP endpoints of **one controller** (`controllerFilter`) or of the wh
 |---|---|
 | `controllerFilter` | Substring match on the controller class name. |
 | `endpointType` | One of `SPRING_MVC` (annotated controllers of a servlet application, and Spring MVC functional routes), `SPRING_WEBFLUX` (annotated controllers of a reactive application, and WebFlux functional routes), `SPRING_JAX_RS`, `SPRING_HTTP_EXCHANGE`, `SPRING_OPEN_FEIGN` or `ACTUATOR` (see [Actuator endpoints](#actuator-endpoints)). Leave it empty for all. Matched case-insensitively; any other value, `SPRING_BOOT` and `OPENAPI` included, is rejected with an error naming the valid ones (see [Choice arguments](#choice-arguments)). |
-| `offset` / `limit` | Page through a large project — `limit` is 500 by default and at most 2000. |
+| `offset` / `limit` | Page through a large project — `limit` is 500 by default and at most 2000; continue with `offset` = `nextOffset`. |
+| `maxChars` | Budget of the whole compact JSON answer, `512`–`16000`, 16000 by default. |
+| `expectedRevision` | The `revision` of the previous page, to keep continuing the same answer; a different one answers `RESULT_CHANGED`. Optional for this tool. |
 | `compact` | Omit `parameters` and `returnType` from every entry. |
 
-**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, parameters, return type, file location, endpoint type, `consumes`/`produces` when the mapping declares media types or an Actuator operation answers with some, and `producesSource`, `exposed` and `access` on an Actuator record, plus `beanCondition` when its bean is inactive or undecidable — in the compact form too), `totalCount` (how many matched the filters), `offset` (the index this page starts at), and `truncated` (`true` when more matches remain after this page). Two handlers sharing a path and a verb are told apart by `consumes` and `produces`, not by their order. Parameters are extracted the same way as in [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), so `source` and `required` follow the same rules, and a Kotlin `suspend` handler is reported without its continuation and with its declared return type. `fullPath` has configuration placeholders resolved, and `pathTemplate` carries the joined, normalised path before placeholder resolution only when it differs, exactly as in [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) — in the compact form too. When `truncated` is `true`, either narrow the result with the filters or request the next page with `offset` + the number of endpoints returned. The listing covers HTTP handlers only: endpoints declared in an OpenAPI document, message-broker listeners and event listeners are left out, although [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) finds them.
+**Returns** `endpoints` (a per-endpoint summary: HTTP methods, full path, controller, method name, parameters, return type, file location, endpoint type, `consumes`/`produces` when the mapping declares media types or an Actuator operation answers with some, and `producesSource`, `exposed` and `access` on an Actuator record, plus `beanCondition` when its bean is inactive or undecidable — in the compact form too), `status`, `revision`, `totalCount` (how many matched the filters), `offset` (the index this page starts at), `truncated` (`true` when more matches remain after this page) and `nextOffset` (`null` on the last page). Two handlers sharing a path and a verb are told apart by `consumes` and `produces`, not by their order. Parameters are extracted the same way as in [`explyt_get_spring_endpoint_contract`](#explyt_get_spring_endpoint_contract), so `source` and `required` follow the same rules, and a Kotlin `suspend` handler is reported without its continuation and with its declared return type. `fullPath` has configuration placeholders resolved, and `pathTemplate` carries the joined, normalised path before placeholder resolution only when it differs, exactly as in [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) — in the compact form too. A page holds at most `limit` endpoints within `maxChars` and can end earlier, because the budget is measured on the finished document. When `truncated` is `true`, either narrow the result with the filters or repeat the call with `offset` = `nextOffset` and `expectedRevision` = `revision`; another filter, another `compact` or an edited project answers `RESULT_CHANGED`, and one endpoint larger than `maxChars` answers `RESPONSE_TOO_LARGE`, naming the `maxChars` that fetches it. Endpoints come in a stable order, so pages never overlap: production before test sources, then by controller class, file and declaration position, path and HTTP methods, then application. The listing covers HTTP handlers only: endpoints declared in an OpenAPI document, message-broker listeners and event listeners are left out, although [`explyt_find_spring_endpoint`](#explyt_find_spring_endpoint) finds them.
 
-> **Reach for `compact` on the first call.** The `parameters` arrays are the bulk of the payload — on a 136-endpoint project the full form is roughly 120 KB of single-line JSON, which a line-based reader cannot chunk — and the filters cannot help you before you know which controllers exist. `compact` omits `parameters` and `returnType` (**absent**, not empty, so a projection is never mistaken for an endpoint that takes no parameters) and skips computing them, so it is faster as well as smaller. Then call `explyt_get_spring_endpoint_contract` on the handful of endpoints you actually care about.
+> **Reach for `compact` on the first call.** The `parameters` arrays are the bulk of the payload — on a 136-endpoint project the full form is roughly 120 KB of JSON, many pages at the default budget — and the filters cannot help you before you know which controllers exist. `compact` omits `parameters` and `returnType` (**absent**, not empty, so a projection is never mistaken for an endpoint that takes no parameters) and skips computing them, so it is faster as well as smaller. Then call `explyt_get_spring_endpoint_contract` on the handful of endpoints you actually care about.
 
 <details>
 <summary>Example output</summary>
 
 ```json
 {
+  "status": "OK",
+  "revision": "9e3c51b7a0d2f846",
   "totalCount": 2,
   "offset": 0,
   "truncated": false,
+  "nextOffset": null,
   "endpoints": [
     {
       "httpMethods": ["GET"],
@@ -559,9 +580,12 @@ Lists the HTTP endpoints of **one controller** (`controllerFilter`) or of the wh
 
 ```json
 {
+  "status": "OK",
+  "revision": "62d4e8a3f1b70c95",
   "totalCount": 4,
   "offset": 0,
   "truncated": false,
+  "nextOffset": null,
   "endpoints": [
     {
       "httpMethods": ["GET"],
@@ -641,7 +665,7 @@ Each operation is one entry, under `management.endpoints.web.base-path` (`/actua
 
 - **An operation's verb** is the one Boot maps it to: `GET` for `@ReadOperation`, `POST` for `@WriteOperation`, `DELETE` for `@DeleteOperation`; a `@Selector` argument adds a path segment, as in `/actuator/loggers/{name}`, and a last `@Selector(match = ALL_REMAINING)` captures the rest of the path, as in `/actuator/health/{*path}` — which answers `/actuator/health/db` and `/actuator/health/db/primary` alike.
 - **A controller endpoint** — `@ControllerEndpoint` or `@RestControllerEndpoint` — declares its operations with `@GetMapping`/`@RequestMapping` methods. Each mapping method is its own record under the endpoint path, with the verbs its mapping declares, and points at the method.
-- **An operation of a project `@EndpointWebExtension`** is listed under the endpoint the extension names and points at the extension method. It replaces the endpoint's own operation when both have the same verb, the same path — path variables compared by position, whatever their names — and the same `produces`, as Boot merges them; otherwise both are listed. An extension declared in test sources applies only to an endpoint declared in test sources. Web extensions shipped in libraries are not read.
+- **An operation of a project `@EndpointWebExtension`** is listed under the endpoint the extension names and points at the extension method. It replaces the endpoint's own operation when both have the same verb, the same path — path variables compared by position, whatever their names — the same `produces` and the same request-body use, as Boot merges them; otherwise both are listed. A write operation reads a request body when it takes an argument that is not a `@Selector`, so an endpoint write operation taking a body and an extension one taking none stay two operations, which Boot tells apart by the consumed media type. An extension declared in test sources applies only to an endpoint declared in test sources. Web extensions shipped in libraries are not read.
 - **An endpoint that declares no operation is not listed**, because Boot does not serve it: it answers 404 and has no link under `/actuator`. The same holds for a controller endpoint without mapping methods. A `@ServletEndpoint` is the exception: Boot serves it under its path for any verb, so it is listed with an empty verb list, which the endpoint tools show as `["ALL"]`, as they do for a controller's bare `@RequestMapping`.
 - **`produces`** lists the media types Boot answers the operation with, and **`producesSource`** says where they come from:
   - `DECLARED` — the operation's `produces` or `producesFrom`, e.g. `text/plain;charset=UTF-8` for the text form of `/actuator/threaddump`;
@@ -678,8 +702,12 @@ A legacy `enabled` value reads `true` as `UNRESTRICTED` and `false` as `NONE`; s
 
 ```json
 {
+  "status": "OK",
+  "revision": "1b8d6f20e3c9a475",
   "totalCount": 1,
+  "offset": 0,
   "truncated": false,
+  "nextOffset": null,
   "endpoints": [
     {
       "httpMethods": ["GET"],
@@ -710,7 +738,7 @@ The configuration grants access, but does not expose the endpoint: a request ans
 </details>
 
 ### `explyt_get_spring_endpoint_contract`
-Returns the **full API contract** for one endpoint — ideal for backend/frontend integration work. Includes **every declared handler parameter** with its type, the **response schema as Jackson writes it, recursively expanded up to 3 levels** (see [Response schema](#response-schema)), the `produces`/`consumes` media types — always present here, empty when the mapping declares none — and the calls the handler makes on injected project beans (see [Service calls](#service-calls)). An [Actuator](#actuator-endpoints) contract also carries `producesSource`, `exposed` and `access`, plus `beanCondition` when its bean is inactive or undecidable.
+Returns the **full API contract** for one endpoint — ideal for backend/frontend integration work. Includes **every declared handler parameter** with its type, the **response schema as Jackson writes it, recursively expanded up to 3 levels** (see [Response schema](#response-schema)), the `produces`/`consumes` media types — always present here, empty when the mapping declares none, and read from a composed mapping annotation the way Spring merges it, `@AliasFor` defaults included — and the calls the handler makes on injected project beans (see [Service calls](#service-calls)). An [Actuator](#actuator-endpoints) contract also carries `producesSource`, `exposed` and `access`, plus `beanCondition` when its bean is inactive or undecidable.
 
 Each parameter carries a `source` saying what binds it:
 
@@ -751,11 +779,11 @@ A **Kotlin `suspend` handler** is read through its declaration: the coroutine co
 
 An OpenFeign client method whose `@RequestMapping` names no `method` is listed with `httpMethods: ["GET"]`, the verb Feign sends for it.
 
-A Kotlin two-argument `path("/x", handler)` route is listed with `httpMethods: ["ALL"]`, and its contract includes the handler as a `serviceCalls` entry. A call-chain trace started at that route reports `ALL /x`, and its `testUrlReferences` list the test requests to `/x` of every HTTP method.
+A Kotlin two-argument `path("/x", handler)` route is listed with `httpMethods: ["ALL"]`, and its contract includes the handler as a `serviceCalls` entry. A call-chain trace started at that route reports `ALL /x`, and its `testUrlReferences` list the test requests to `/x` of every HTTP method. A Kotlin router DSL route written as a bare path string, `"/x" { handler }`, or on a `String` constant, `ITEMS { handler }`, is listed with `httpMethods: ["ALL"]` too.
 
 > **Why `required` follows Spring rather than the attribute.** `@RequestParam(required = true, defaultValue = "7d")` reads as mandatory, but Spring fills in `7d` and never rejects the request. A client or an OpenAPI description generated from `required: true` would make a caller send a value the endpoint does not need.
 
-**Returns** the same `{ totalCount, truncated, endpoints, basePath, assumedPrefix, sharedPrefix, nearestByPrefix }` object as `explyt_find_spring_endpoint`, with a contract in place of each endpoint. A deployed URL is read the same three ways, so the URL of a failing request can be inspected as it was sent: `basePath` names a context path the configuration declares, `assumedPrefix` a guessed one. `fullPath` and `pathTemplate` follow the same rules too. If several routes match, the most specific path comes first; handlers that share a path and differ only in `consumes`/`produces` are told apart by the `consumes` and `produces` of each record, and the request's `Content-Type` and `Accept` decide between them. If none match, `nearestByPrefix` names the routes around the pattern.
+**Returns** the same `{ status, basePath, assumedPrefix, sharedPrefix, nearestByPrefix, revision, totalCount, offset, truncated, nextOffset, endpoints }` object as `explyt_find_spring_endpoint`, with a contract in place of each endpoint, paged the same way; a contract is large, so `maxChars` defaults to 16000 here. A deployed URL is read the same three ways, so the URL of a failing request can be inspected as it was sent: `basePath` names a context path the configuration declares, `assumedPrefix` a guessed one. `fullPath` and `pathTemplate` follow the same rules too. If several routes match, the most specific path comes first; handlers that share a path and differ only in `consumes`/`produces` are told apart by the `consumes` and `produces` of each record, and the request's `Content-Type` and `Accept` decide between them. If none match, `nearestByPrefix` names the routes around the pattern.
 
 `contractStatus` is `COMPLETE` when a handler method declares the endpoint, and `PARTIAL` for a functional route (`coRouter`, `router`, `RouterFunctions.route`) or an endpoint declared in an OpenAPI document, which have no handler signature. A `PARTIAL` contract reports what the declaration states — the path, the verb, the declaring element, the handler function it delegates to (as the one entry of `serviceCalls`) and the path variables its URL template names — and `contractUnavailableReason` says where the rest has to be read. Its empty `parameters` mean "not declared here", never "the endpoint takes nothing".
 
@@ -901,8 +929,12 @@ fun history(@PathVariable orderId: Long, request: HttpServletRequest): List<Orde
 
 ```json
 {
+  "status": "OK",
+  "revision": "4fa07c2d81e6b593",
   "totalCount": 1,
+  "offset": 0,
   "truncated": false,
+  "nextOffset": null,
   "endpoints": [
     {
       "httpMethods": ["POST"],
@@ -976,7 +1008,7 @@ fun history(@PathVariable orderId: Long, request: HttpServletRequest): List<Orde
   - a library method called on an injected dependency, or on a local copy of one (see [Service calls](#service-calls)), e.g. `JdbcTemplate.queryForList` or `KafkaTemplate.send` — calls on an injected JDK or Kotlin type, such as a `Clock`, stay out;
   - a method the framework implements for a project interface, such as a Spring Data repository method. A query method declared in the repository and one inherited from `CrudRepository` look the same, named after the project repository: `OrderRepository.findById`.
 - **A method passed as a callable reference is a call.** `input.use(validator::validate)`, `orders.forEach(orderStore::save)` or `names.map(this::normalize)` is listed in `callsInto` at the reference's line, with the same `kind` a written-out call would have. A reference qualified by a type is followed when it reaches a project method — `lines.map(OrderLine::render)` is a `PROJECT` call — and left out like any library call otherwise, as `String::trim` is. Property references (`OrderLine::label`) and constructor references (`::OrderLine`) are not calls.
-- **A trace can start at a functional route.** Given a line that registers a route of `coRouter`, `router` or `RouterFunctions.route()` in a `@Bean` factory, the trace starts at the referenced handler method, or at the factory with only the route lambda's calls. The starting node carries `route`, such as `"GET /api/orders"`, including readable enclosing Kotlin `nest` prefixes. A Kotlin two-argument `path("/x", handler)` route reads `"ALL /x"` and lists test requests of every HTTP method in `testUrlReferences`; a method-specific route lists only requests of its own methods. A Java builder nested route or a route under an unreadable Kotlin prefix has neither `route` nor `testUrlReferences`.
+- **A trace can start at a functional route.** Given a line that registers a route of `coRouter`, `router` or `RouterFunctions.route()` in a `@Bean` factory, the trace starts at the referenced handler method, or at the factory with only the route lambda's calls. The starting node carries `route`, such as `"GET /api/orders"`, including readable enclosing Kotlin `nest` prefixes. A Kotlin two-argument `path("/x", handler)` route reads `"ALL /x"` and lists test requests of every HTTP method in `testUrlReferences`; a method-specific route lists only requests of its own methods. A Java builder route nested under `path()` or `nest()` reads its composed route, such as `"GET /a/x"`, and lists the test requests to that path in `testUrlReferences`; a builder route outside the chain the `@Bean` factory returns is not composed this way. A route under an unreadable Kotlin prefix has neither `route` nor `testUrlReferences`.
 - **Interfaces are followed to their implementations.** A call written against an interface or an abstract method is followed to every implementation in the project, and `via` names the method it was written against.
 - **`depth` counts calls into other classes** (default 3, at most 10). A call to the same class, a supertype, an enclosing or nested class such as a companion, or a top-level function of the same file is still the same unit of code: it costs nothing, and the method it reaches carries `reachedBy: INTERNAL`.
 - **The chain is capped at 50 methods**; `chainLimitReached` is `true` when reachable methods were left out.
@@ -1128,7 +1160,7 @@ Each `chain` node carries:
 - `id` — its position in the chain;
 - `layer` — the stereotype of its class;
 - `reachedBy` — `INTERNAL` for a helper of the class that called it, `PROJECT` for a method reached from another class, `null` for the method the trace started from;
-- `className`, `methodName`, `filePath` and `line` — the method name is the one in the source, so a Kotlin `internal` function appears as `itemsSql`, not as the JVM's `itemsSql$module_name`, and `line` is the line of that name;
+- `className`, `methodName`, `filePath` and `line` — the method name is the one in the source, so a Kotlin `internal` function appears as `itemsSql`, not as the JVM's `itemsSql$module_name`, `line` is the line of that name, and the class of a Kotlin companion member is its outer class — `com.example.domain.VmId`, not `com.example.domain.VmId.Companion`;
 - `parameters` — as declared: no `$this$…` receiver of an extension function, no `$completion` of a `suspend` function;
 - `receiver` — on an extension function only, its receiver type as written in the source: `BillingAccount`, `T`, `String?`;
 - `aop` — the annotations Spring applies through a proxy: `@Transactional` (Spring's, or `jakarta.transaction`/`javax.transaction`), `@Async`, `@Cacheable`, `@CachePut`, `@CacheEvict`, `@CacheConfig` and `@Caching`, declared on the method (`declaredOn: METHOD`) or on its class (`declaredOn: CLASS`), the method's own first. A project annotation meta-annotated with one of them is reported as the annotation it stands for. An empty list means none is declared. **A self-invocation bypasses the proxy:** when a node is reached through a call of `kind: INTERNAL` — `reachedBy: INTERNAL` — its `aop` annotations do not take effect for that call;
