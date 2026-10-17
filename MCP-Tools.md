@@ -22,7 +22,7 @@ No text search matches the composed path, so the agent falls back to guessing fi
 - Which service/repository methods does a controller call — and which tests reference them?
 - How do JPA entities map to tables, columns, and relationships?
 
-> The example I/O below is **representative** (a neutral `orders` domain) — exact fields may evolve. Tool behavior is implemented in [`SpringMcpProvider.kt`](https://github.com/explyt/spring-plugin/blob/main/modules/spring-ai/src/main/kotlin/com/explyt/spring/ai/mcp/SpringMcpProvider.kt).
+> The example I/O on the tool pages is **representative** (a neutral `orders` domain) — exact fields may evolve. Tool behavior is implemented in [`SpringMcpProvider.kt`](https://github.com/explyt/spring-plugin/blob/main/modules/spring-ai/src/main/kotlin/com/explyt/spring/ai/mcp/SpringMcpProvider.kt).
 
 <!-- ASSET-TODO [P1] MCP tools in action (this page has NO visual yet; AI/MCP is the #2 GitHub landing page)
      Capture: an AI agent (e.g. JetBrains AI chat) calling explyt_find_spring_endpoint with a URL and jumping to the handler,
@@ -35,6 +35,22 @@ No text search matches the composed path, so the agent falls back to guessing fi
 ## Tools
 
 Eight tools, grouped by the question they answer. Each group has its own page with the full reference and example I/O.
+
+Which tool to call first depends on what the task starts from:
+
+```mermaid
+flowchart TD
+    TASK{"What does the task start from?"}
+    TASK -->|"a URL, a log line or a curl"| FIND["explyt_find_spring_endpoint"]
+    FIND --> CONTRACT["explyt_get_spring_endpoint_contract"]
+    CONTRACT --> TRACE["explyt_trace_spring_call_chain"]
+    TASK -->|"changing a service method signature"| TRACE
+    TASK -->|"adding or injecting a bean"| APPS["explyt_get_spring_boot_applications"]
+    APPS --> BEANS["explyt_get_spring_beans"]
+    APPS --> BEAN["explyt_find_spring_bean"]
+    TASK -->|"extending a controller"| LIST["explyt_get_spring_http_endpoints"]
+    TASK -->|"writing a query, a migration or a DTO"| ENTITIES["explyt_get_spring_data_entities"]
+```
 
 | Tool | When to call | Page |
 |---|---|---|
@@ -119,7 +135,9 @@ The two chains meet at step 2 of the first one: `explyt_trace_spring_call_chain`
 
 ## Telling your agent when to call them
 
-Having the tools connected is not enough: an agent decides whether to call a tool from its description and from your project instructions, and both are read as *lookups*. A category line such as "prefer `explyt_*` for endpoint discovery, bean wiring, entity mapping" is a taxonomy the agent has to map its situation onto, and while it is *writing* a route it does not think of itself as *discovering* one. We watched an agent extend a controller, reason about the composed path and sixteen query parameters by hand, and call `explyt_find_spring_endpoint` only at the very end — where it confirmed everything in one call.
+Having the tools connected is not enough: an agent decides whether to call a tool from its description and from your project instructions, and both are read as *lookups*.
+A category line such as "prefer `explyt_*` for endpoint discovery, bean wiring, entity mapping" is a taxonomy the agent has to map its situation onto, and while it is *writing* a route it does not think of itself as *discovering* one.
+We watched an agent extend a controller, reason about the composed path and sixteen query parameters by hand, and call `explyt_find_spring_endpoint` only at the very end — where it confirmed everything in one call.
 
 Imperatives bound to a **moment** bind far harder. Paste this into your `CLAUDE.md`, `AGENTS.md`, Cursor rules or the equivalent:
 
