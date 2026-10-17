@@ -33,11 +33,13 @@ The same resolved paths are shown in the [Explyt Endpoints](Usage#explyt-endpoin
 
 Functional routes use the same prefix rule in the Kotlin DSL and the Java `RouterFunctions.Builder`. `RequestPredicates.path("/a")`, `path("/a")`, a string receiver, and composed `and` predicates such as `path("/a") and accept(…)` or `accept(…).and(path("/a"))` contribute `/a`; verb predicates such as `GET("/a").nest { … }` and `RequestPredicates.GET("/a")` do too. Path-free conditions — `accept`, `contentType`, `headers`, `method`/`methods`, `all`, `param`/`queryParam`, and Spring 7 `version` — keep the inner route path unchanged.
 
+A verb predicate also restricts the routes nested under it, as Spring dispatches them: under `PUT("/a").nest { … }`, `nest(RequestPredicates.PUT("/a"), …)`, `method(HttpMethod.PUT)` or `methods(PUT, POST)`, an inner route of another verb is never served, so it is neither listed nor marked in the gutter, and nested verb predicates narrow each other. A route that answers any HTTP method — `path("/b", handler)` or `"/b" { handler }` — is listed under such a nest with the nest's verbs instead of `ALL`. A verb argument the IDE cannot resolve, such as `method(someVariable)`, restricts nothing, so the inner routes stay listed.
+
 A variable, helper, `or`, `negate`, or unresolved condition is undecidable: only that nest's routes are hidden, while sibling routes remain visible. A one-argument verb predicate is a condition, not a route, so it is not listed by itself. The Kotlin two-argument `path("/x", handler)` form is listed as a route accepting every HTTP method, because Spring builds it from `RequestPredicates.path("/x")`; enclosing `nest` prefixes apply. So is a route written as a bare path string, `"/x" { handler }`, or on a `String` constant, `ITEMS { handler }`, in `coRouter`, reactive `router` and servlet `router`: one `ALL` row under the prefix of its enclosing `nest`, with an Endpoint Actions gutter on the string or the constant. A string `nest` and a project's own `operator fun String.invoke` are not routes.
 
-A prefix and an inner path join the way Spring joins them: `"/a".nest { GET("b") }` serves `/a/b`, and `"/a/"` with `"/b"` serves `/a/b` rather than `/a//b`. A Kotlin `nest` whose prefix values and inner paths combine into more than 100 paths is undecidable, so its routes are not listed; Java builder nesting has no such cap yet (tracked in #677).
+A prefix and an inner path join the way Spring joins them: `"/a".nest { GET("b") }` serves `/a/b`, and `"/a/"` with `"/b"` serves `/a/b` rather than `/a//b`. A `nest` whose prefix values and inner paths combine into more than 100 paths is undecidable, so its routes are not listed — in the Kotlin DSL and in the Java builder alike.
 
-A route nested in a Java `RouterFunctions.route()` builder under `path()` or `nest()` shows its composed path in its gutter, as in the Endpoints tool window, and the [MCP call trace](MCP-Tools#explyt_trace_spring_call_chain) reports that path as its `route`. A request predicate passed as an argument of a builder route gets no marker of its own. A route outside the builder chain the `@Bean` factory returns is not composed this way.
+A route nested in a Java `RouterFunctions.route()` builder under `path()` or `nest()` shows its composed path in its gutter, as in the Endpoints tool window, and the [MCP call trace](MCP-Tools#explyt_trace_spring_call_chain) reports that path as its `route`. A request predicate passed as an argument of a builder route gets no marker of its own. A route outside the builder chain the `@Bean` factory returns is not composed this way, and a route added through the builder's `route(predicate, handler)` or `add(…)` is not listed yet.
 
 ## Actuator endpoints are endpoints too
 
@@ -76,6 +78,12 @@ A Kotlin `suspend` function compiles to a method with one more, last parameter �
 - the endpoint gutter's "Generate OpenApi Doc", the "Open in Swagger UI" gutter and the generated OpenAPI describe the response of `suspend fun find(@PathVariable id: Long): ResponseEntity<OrderResponse>` as `OrderResponse`, not as `object`; a `suspend` function returning `Unit` has no response body, like a non-`suspend` one;
 - a Kotlin JAX-RS resource finds its request body — the un-annotated parameter — and never takes the continuation for it;
 - Retrofit and `@HttpExchange` `suspend` client methods are read the same way.
+
+## `@HttpExchange` clients
+
+An `@HttpExchange` client interface is read the way Spring creates the client. A composed annotation contributes its merged values — an `@AliasFor` default such as a `url` that defaults to `/items`, a value set at the use site, a second composed level, an alias to `accept` — and before Spring Framework 7 also a same-named `url` attribute without `@AliasFor`. A composed `@HttpExchange` on the interface is its class-level prefix, so `@ApiPrefix` with `url = "/prefix"` and a method mapped to `/x` serve `/prefix/x`.
+
+From spring-web 6.1.4, Spring cannot create a client for a method or an interface that carries two `@HttpExchange` annotations differing in any attribute (`url`, `method`, `contentType`, `accept`, `headers`, and `version` on Spring 7): `HttpServiceProxyFactory.createClient` fails with *Multiple @HttpExchange annotations found*. Such a method gets no endpoint row and no gutter, and such an interface lists none of its methods; annotations equal in every attribute count as one. Before 6.1.4 Spring reads one annotation — a direct `@HttpExchange`, otherwise the first one declared — and the plugin lists that one; so it does when the module's Spring version is unknown. An annotation whose values cannot be evaluated keeps the method listed as before.
 
 ## Test requests count as endpoint usages
 
