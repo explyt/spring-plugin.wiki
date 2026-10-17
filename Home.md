@@ -20,7 +20,7 @@ This wiki holds the detailed documentation behind the concise [README](https://g
 | [Spring Web & OpenAPI REST client](Spring-Web-&-OpenApi-rest-client) | Generate OpenAPI from Spring annotations and run it as a Swagger-UI REST client. |
 | [`.http` / `.rest` files (RFC 7230)](Rest-Client-RFC-7230) | Run `.http`/`.rest` files with httpYac or the IntelliJ HTTP CLI. |
 | [Code Generations](Code-Generations) | Generators for Spring Web methods, JPA `equals`/`hashCode`, and more. |
-| [MCP Tools](MCP-Tools) | The 7 Spring-aware MCP tools for agentic AI clients (IDEA 2025.2+). |
+| [MCP Tools](MCP-Tools) | The 8 Spring-aware MCP tools for agentic AI clients (IDEA 2025.2+). |
 | [Explyt AI Actions](Explyt-AI-Actions) | AI-augmented Spring actions (entity↔DTO, schema→entity, and more). |
 | [Usage](Usage) | Step-by-step walkthroughs for everyday tasks. |
 | [Installation Guide](Installation-Guide) | Marketplace, custom repository, manual install, and troubleshooting. |

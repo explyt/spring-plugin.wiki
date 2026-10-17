@@ -15,6 +15,12 @@
 - [`.http` / `.rest` files (RFC 7230)](Rest-Client-RFC-7230)
 - [Code Generations](Code-Generations)
 - [MCP Tools](MCP-Tools)
+  - [Beans](MCP-Tools-Beans)
+  - [Endpoints](MCP-Tools-Endpoints)
+  - [Endpoint Contract](MCP-Tools-Endpoint-Contract)
+  - [Actuator](MCP-Tools-Actuator)
+  - [Call Chain](MCP-Tools-Call-Chain)
+  - [Data Entities](MCP-Tools-Data-Entities)
 - [Explyt AI Actions](Explyt-AI-Actions)
 
 **Gallery**
