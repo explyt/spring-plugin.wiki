@@ -59,6 +59,7 @@ Walkthroughs and demos: [Usage](Usage) · [Videos](Videos).
 - Native context mode eliminates many false positives by using real Spring logic.
 - Supports projects with **multiple application contexts**.
 - Autowiring/inspections also consider **library beans** (from dependencies), not only project sources.
+- A library `@Controller`, `@Service` or other stereotype class is a bean only when the application's component scan covers its package, as in Spring; otherwise only the `@Bean` factory that registers it, such as Spring Boot's `basicErrorController`, counts. Library `@Configuration` and `@ConfigurationProperties` classes are listed as before.
 
 See [Native Context Mode](Native-Context-Mode) for how this works.
 
