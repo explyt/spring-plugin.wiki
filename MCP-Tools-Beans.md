@@ -115,6 +115,10 @@ Returns the beans for a selected Spring Boot application, filtered by a bean typ
 - `@ConditionalOnProperty` and `@ConditionalOnBooleanProperty` are evaluated as Spring Boot evaluates them against the module's configuration files, an active profile's file overriding the default one;
 - `@ConditionalOnWebApplication` and `@ConditionalOnNotWebApplication` follow the web application type Spring Boot deduces from the application's run-time classpath and `spring.main.web-application-type` — servlet, reactive or none; a placeholder no file defines leaves them undecided;
 - a library stereotype class (`@Controller`, `@Service`, `@Component`, …) is a bean only when the application's component scan covers its package, as in Spring; otherwise only the `@Bean` factory that registers it is listed — Spring Boot's `basicErrorController` is a factory row, not an active class row. Library `@Configuration` and `@ConfigurationProperties` classes are listed as before;
+- a class outside the component scan that a project configuration registers with `@Import` or `@EnableConfigurationProperties` follows the conditions of that configuration:
+  - it is a bean when any registering configuration is active, inactive when all of them are inactive, and undecided otherwise;
+  - a class named only in `@EnableConfigurationProperties` is a bean;
+  - library configurations and `@ConfigurationProperties` classes from dependencies are not affected yet;
 - Spring Integration `@MessagingGateway` interfaces and MyBatis mapper interfaces are beans where their registrars put them (`@IntegrationComponentScan`, `@MapperScan`, the Boot auto-configurations), not wherever a component scan would reach;
 - a `@ConditionalOnBean`, `@ConditionalOnMissingBean`, `@ConditionalOnProperty` or `@ConditionalOnWebApplication` declared through a composed annotation is read the way Boot reads it — the `@AliasFor` defaults, the values set where the composed annotation is used and the values fixed on the meta-annotation — and a same-named attribute without `@AliasFor` counts only up to Spring Framework 6.
 

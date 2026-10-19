@@ -60,6 +60,7 @@ Walkthroughs and demos: [Usage](Usage) · [Videos](Videos).
 - Supports projects with **multiple application contexts**.
 - Autowiring/inspections also consider **library beans** (from dependencies), not only project sources.
 - A library `@Controller`, `@Service` or other stereotype class is a bean only when the application's component scan covers its package, as in Spring; otherwise only the `@Bean` factory that registers it, such as Spring Boot's `basicErrorController`, counts. Library `@Configuration` and `@ConfigurationProperties` classes are listed as before.
+- A class outside the component scan that a project configuration registers with `@Import` or `@EnableConfigurationProperties` follows that configuration's conditions: it is a bean when any registering configuration is active. A class named only in `@EnableConfigurationProperties` is a bean too. Library configurations and `@ConfigurationProperties` from dependencies are not covered yet.
 
 See [Native Context Mode](Native-Context-Mode) for how this works.
 
