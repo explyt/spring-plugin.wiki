@@ -23,6 +23,7 @@ flowchart LR
     S --> E["enums<br/>enumValues or jsonValue"]
     S --> V["polymorphic variants"]
     S --> PG["Page / Slice<br/>wireShape"]
+    S --> HL["HATEOAS models<br/>HAL: _links · _embedded · page"]
     S --> O["library types<br/>schemaOmitted"]
     H --> SC["serviceCalls<br/>calls on injected beans"]
     SC -.->|"follow the layers"| T["explyt_trace_spring_call_chain"]
@@ -319,7 +320,7 @@ data class OrderSummary(
 
 - **A non-generic library class is described like a project DTO**, for example Actuator `LoggersEndpoint.LoggersDescriptor` or Spring `ProblemDetail`, subject to the omissions below. A library Java bean exposes only public getters and public fields, not a fallback through private fields.
 - **A container is described by its payload, its first type argument:** library `java.`/`kotlin.` types, generic `org.springframework.` types such as `ResponseEntity<T>`, and Reactor `Mono`/`Flux` and Kotlin `Flow`.
-  - Spring Data `Page`/`Slice` are exceptions described by their wire envelopes below.
+  - Spring Data `Page`/`Slice` and Spring HATEOAS `EntityModel`/`CollectionModel`/`PagedModel` are exceptions described by their wire envelopes below.
   - Types such as `String` or `Instant` without a type argument have no schema of their own.
   - A class declared in the project is never a container, even under `org.springframework.`.
 - **`ProblemDetail` has the five RFC 9457 members** — `type`, `title`, `status`, `detail` and `instance` — plus `additionalProperties: true`. Spring's Jackson mixin writes its extension-map entries alongside those members: there is **no `properties` field** in the schema. This flag is currently modeled for `ProblemDetail`, not arbitrary `@JsonAnyGetter` declarations.
@@ -343,7 +344,7 @@ data class OrderSummary(
 | `wireShape` | What is written |
 |---|---|
 | `PAGE_DIRECT` | has the 11 `PageImpl` keys: `content`, `pageable`, `totalPages`, `totalElements`, `last`, `size`, `number`, `sort`, `numberOfElements`, `first`, `empty`. Nested `pageable` describes `pageNumber`, `pageSize`, `sort`, `offset`, `paged`, `unpaged`; nested `sort` describes `empty`, `sorted`, `unsorted`, within the schema depth limit. |
-| `PAGED_MODEL` | describes `{content, page: {size, number, totalElements, totalPages}}` under `VIA_DTO`, and for a handler that declares Spring Data's `PagedModel<T>` (`org.springframework.data.web.PagedModel`) as its response in any mode, with `wireShapeSource: DECLARED_TYPE`. Spring HATEOAS `PagedModel` is not described this way. |
+| `PAGED_MODEL` | describes `{content, page: {size, number, totalElements, totalPages}}` under `VIA_DTO`, and for a handler that declares Spring Data's `PagedModel<T>` (`org.springframework.data.web.PagedModel`) as its response in any mode, with `wireShapeSource: DECLARED_TYPE`. Spring HATEOAS `PagedModel` is a HAL document instead, see [HATEOAS models](#hateoas-models). |
 | `SLICE_DIRECT` | describes the direct slice envelope: the same keys as `PAGE_DIRECT` without `totalElements` and `totalPages`. |
 
 `wireShapeSource` names where the page mode was read: `DECLARED_TYPE` for a declared `PagedModel<T>`, `@EnableSpringDataWebSupport on <class>`, `spring.data.web.pageable.serialization-mode`, `DEFAULT`, or `UNKNOWN`.
@@ -372,6 +373,65 @@ data class OrderSummary(
 - `VIA_DTO` also wraps `PageImpl` subclasses, removing their extra getters from the response; otherwise they keep `PAGE_DIRECT` under their own class name, with their own getters after the page keys.
   - Custom implementations of `Page` and `SliceImpl` subclasses stay direct; a declared `Page` cannot reveal a custom runtime implementation.
   - The remaining limitations — several applications on one shared handler are combined rather than decided one by one, a composed annotation declared in a dependent module, nested and transitive imports — are tracked in [#752](https://github.com/explyt/spring-plugin/issues/752); `spring.main.web-application-type` is tracked in [#737](https://github.com/explyt/spring-plugin/issues/737).
+
+#### HATEOAS models
+
+**A Spring HATEOAS model is described as the HAL document Boot writes by default**, not by its content type. No `wireShape` is reported for it.
+
+| Returned type | Fields of the schema |
+|---|---|
+| `EntityModel<T>` | the fields of `T` written inline, then `_links` |
+| `CollectionModel<T>` | `_embedded` — a map whose one key is the collection relation, holding the list of items — then `_links` |
+| HATEOAS `PagedModel<T>` (`org.springframework.hateoas.PagedModel`) | `_embedded`, `_links` and `page: {size, totalElements, totalPages, number}` |
+
+- `_links` is a `Map<String, Link>` keyed by the link relation; the relations themselves are not listed.
+- `_embedded`, `_links` and `page` have `nullable: null`: `_embedded` is left out for an empty collection, `_links` when there are no links, and `PagedModel.empty()` writes `page: null`.
+- The content of an `EntityModel` and the items under `_embedded` keep their schema — polymorphism, `variants`, `schemaOmitted`, `additionalProperties` — but are written without their `@JsonTypeInfo` type id: no `discriminator`, no `typeId` on the variants.
+- An `EntityModel` of a `Map` writes the map entries next to `_links`, reported as `additionalProperties: true`.
+- The relation key and the four `page` keys follow the global Jackson naming strategy from Spring Boot 4 on; `_links`, `_embedded`, `page` and the link keys keep their names, and a `@JsonNaming` on the content class does not rename them.
+
+The `_embedded` key is the item's collection relation:
+
+- **`@Relation(collectionRelation = "…")`** on the item class names it.
+- **Otherwise** it is the uncapitalized simple class name plus `List`, for example `orderDtoList` for `OrderDto`.
+- **Evo Inflector on the runtime classpath** pluralises an undeclared relation by English rules, so the key is not guessed.
+- **An abstract, interface or polymorphic item** takes the relation from its runtime class, because `@Relation` is not inherited. The key is named only when the item and every known subtype declare the same `collectionRelation`.
+
+When the key is not named, `_embedded` is described by its map type alone, without `nested`.
+
+`wireShapeAssumed: true` marks a HAL shape that the application may not write:
+
+| Cause | Why |
+|---|---|
+| a reactive application | Boot's hypermedia auto-configuration needs Spring MVC |
+| `spring.hateoas.use-hal-as-default-json-media-type` is `false` or unresolvable | `application/json` then gets plain JSON on Boot 3 and `406` on Boot 4 |
+| a Jackson naming strategy that cannot be read | the HAL keys are unknown |
+| any Jackson naming strategy below Spring Boot 4 | Spring HATEOAS fails to write HAL under a naming strategy there |
+| `_embedded` left unexpanded | Evo Inflector or an untrusted polymorphic relation leaves the key unknown |
+
+For example, a handler returning `CollectionModel<EntityModel<OrderDto>>` with `@Relation(collectionRelation = "orders")` on `OrderDto`:
+
+```json
+{
+  "className": "org.springframework.hateoas.CollectionModel",
+  "fields": [
+    { "name": "_embedded", "type": "java.util.Map<java.lang.String,java.util.List<org.springframework.hateoas.EntityModel<com.example.api.OrderDto>>>", "nullable": null, "nested": {
+      "className": "java.util.Map",
+      "fields": [{ "name": "orders", "type": "java.util.List<org.springframework.hateoas.EntityModel<com.example.api.OrderDto>>", "nullable": false, "nested": {
+        "className": "org.springframework.hateoas.EntityModel",
+        "fields": [
+          { "name": "id", "type": "long", "nullable": false, "nested": null },
+          { "name": "total", "type": "java.math.BigDecimal", "nullable": false, "nested": null },
+          { "name": "_links", "type": "java.util.Map<java.lang.String,org.springframework.hateoas.Link>", "nullable": null, "nested": null }
+        ]
+      } }]
+    } },
+    { "name": "_links", "type": "java.util.Map<java.lang.String,org.springframework.hateoas.Link>", "nullable": null, "nested": null }
+  ]
+}
+```
+
+The remaining limitations — a concrete item whose runtime subclass changes the key, a meta-annotated `@Relation`, subtypes Jackson cannot see, and `@JsonValue`, enum or `List` content inside an `EntityModel` — are tracked in [#755](https://github.com/explyt/spring-plugin/issues/755).
 
 #### Polymorphic types
 
@@ -403,6 +463,7 @@ In short, the contract tool describes:
 > - a non-generic library class such as an Actuator descriptor is expanded like a project DTO, and a library object type that is not carries 'schemaOmitted': LIBRARY_INFRASTRUCTURE, JSON_TREE, CUSTOM_SERIALIZATION, MAP_TYPE, COLLECTION_TYPE, ABSTRACT_TYPE or NO_VISIBLE_PROPERTIES;
 > - 'additionalProperties': true when a @JsonAnyGetter map, such as ProblemDetail's, is written next to the fields;
 > - a Spring Data Page or Slice is described as Spring Data writes it, with `wireShape`, the page mode in `wireShapeSource`, and `wireShapeAssumed: true` when a declared Page or Slice is taken for PageImpl or SliceImpl, and on the pageable schema
+> - a Spring HATEOAS EntityModel, CollectionModel or PagedModel is described as the HAL document Boot writes by default, with `_links`, `_embedded` keyed by the collection relation and, for a PagedModel, `page`, and `wireShapeAssumed: true` when that shape is not certain
 </details>
 
 ### Service calls
