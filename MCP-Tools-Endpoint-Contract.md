@@ -348,7 +348,11 @@ data class OrderSummary(
 
 `wireShapeSource` names where the page mode was read: `DECLARED_TYPE` for a declared `PagedModel<T>`, `@EnableSpringDataWebSupport on <class>`, `spring.data.web.pageable.serialization-mode`, `DEFAULT`, or `UNKNOWN`.
 
-- On a servlet application, a production `@EnableSpringDataWebSupport` overrides the property; if several declare a mode, any `VIA_DTO` wins, else any unreadable one makes the source `UNKNOWN`.
+- On a servlet application, a production `@EnableSpringDataWebSupport` overrides the property.
+- Declarations are read from every application serving the handler: the handler's module and each module that depends on it and declares a Spring Boot application.
+- A declaration in a library jar counts only when that application reaches it: a production configuration the application itself registers `@Import`s it, or the application's component scan covers its package. An auto-configuration is never reached through a scan; a library jar the application does not reach is ignored.
+- Several declarations: `DIRECT` registers nothing, so one `VIA_DTO` decides. A `VIA_DTO` declaration that meets another `VIA_DTO` or an unreadable one makes the source `UNKNOWN`, because two `VIA_DTO` declarations fail startup with `BeanDefinitionOverrideException`; with `spring.main.allow-bean-definition-overriding=true` the `VIA_DTO` declaration decides.
+- A library auto-configuration the application does not reach makes the source `UNKNOWN` when its mode would change the answer: whether Boot applies it depends on its conditions.
 - A class carrying a composed annotation meta-annotated with `@EnableSpringDataWebSupport` counts as declaring it, and the mode is read from the attributes set where the composed annotation is used.
 - The source is `UNKNOWN` when a composed annotation on the way declares its own `pageSerializationMode` without `@AliasFor`, or declares an alias of the mode that neither its use site nor any annotation above it sets: Spring Data versions read such defaults differently.
 - Otherwise the property is read with the same profile and placeholder rules as `@ConditionalOnProperty`; parsing ignores case and non-alphanumeric separators, and a blank value is Boot's `DIRECT` default with source `DEFAULT`.
@@ -359,15 +363,15 @@ data class OrderSummary(
 | `wireShapeSource` | The page mode was read from |
 |---|---|
 | `DECLARED_TYPE` | a handler that declares Spring Data's `PagedModel<T>` |
-| `@EnableSpringDataWebSupport on <class>` | the annotation, or a composed annotation carrying it, on that production class |
+| `@EnableSpringDataWebSupport on <class>` | the annotation, or a composed annotation carrying it, on that production class or on a library class the application reaches |
 | `spring.data.web.pageable.serialization-mode` | the property in the module's configuration |
 | `DEFAULT` | nothing declares a mode: Boot's `DIRECT` |
-| `UNKNOWN` | a mode that cannot be read; the `PAGE_DIRECT` shape is shown |
+| `UNKNOWN` | a mode that cannot be read, competing `VIA_DTO` declarations without bean overriding, or an unreached library auto-configuration that would change the mode; the `PAGE_DIRECT` shape is shown |
 
 - `wireShapeAssumed: true` marks a declared `Page` or `Slice` taken for `PageImpl` or `SliceImpl`, and the nested `pageable` schema, since `Pageable.unpaged()` writes the string `INSTANCE` instead. The flag is absent when that assumption is not made.
 - `VIA_DTO` also wraps `PageImpl` subclasses, removing their extra getters from the response; otherwise they keep `PAGE_DIRECT` under their own class name, with their own getters after the page keys.
   - Custom implementations of `Page` and `SliceImpl` subclasses stay direct; a declared `Page` cannot reveal a custom runtime implementation.
-  - The remaining limitations, such as page-mode configuration declared in a library jar or in another application module, are tracked in [#639](https://github.com/explyt/spring-plugin/issues/639).
+  - The remaining limitations — several applications on one shared handler are combined rather than decided one by one, a composed annotation declared in a dependent module, nested and transitive imports — are tracked in [#752](https://github.com/explyt/spring-plugin/issues/752); `spring.main.web-application-type` is tracked in [#737](https://github.com/explyt/spring-plugin/issues/737).
 
 #### Polymorphic types
 
