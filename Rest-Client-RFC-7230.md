@@ -10,7 +10,7 @@ Accept: application/json
 
 Click the **▶️ Run** icon next to a request section to execute it; responses appear in the Run tool window.
 
-**URL completion.** After the HTTP method, completion offers the local servers of the module the file belongs to: `http://localhost:<port>` for each configured `server.port` (and `8080`), followed by the base path the Spring Boot application declares — `server.servlet.context-path` and `spring.mvc.servlet.path` for Spring MVC, `spring.webflux.base-path` for WebFlux. A request completed this way reaches the path the application serves.
+**URL completion.** After the HTTP method, completion offers the local servers of the module the file belongs to: `http://localhost:<port>` for each configured `server.port` (and `8080`), followed by the base path the Spring Boot application declares — `server.servlet.context-path` and `spring.mvc.servlet.path` for Spring MVC, `spring.webflux.base-path` for WebFlux. A placeholder port, nested ones included, such as `${SERVER_PORT:${app.server.port:9317}}`, is resolved as Spring resolves it; a port that stays unresolved is left out. A request completed this way reaches the path the application serves.
 
 ## Configure your runner
 

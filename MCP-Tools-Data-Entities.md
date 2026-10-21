@@ -178,7 +178,7 @@ Why it's valuable: the inventory answers "which entities exist and which tables 
 **Budget and paging.** A page holds at most `limit` entities (5 by default, range `1`–`50`) within `maxChars` of compact JSON (1800 by default, range `512`–`16000`).
 
 - The budget is measured on the **finished document** — metadata, escaping and continuation included — so a page can end before `limit` is reached when the packages are deep and the column names long.
-- When `truncated` is `true`, repeat the call with `offset` = `nextOffset` and `expectedRevision` = `revision`; `revision` fingerprints the PSI state and the normalized query, so editing an entity or changing `packageFilter`/`className`/`includeDetails` between pages is refused with `RESULT_CHANGED` instead of serving a slice of a different result set.
+- When `truncated` is `true`, repeat the call with `offset` = `nextOffset` and `expectedRevision` = `revision`; `revision` fingerprints the Spring model, the whole answer and the normalized query, so editing an entity or changing `packageFilter`/`className`/`includeDetails` between pages is refused with `RESULT_CHANGED` instead of serving a slice of a different result set. Indexing, cache drops and edits outside the Spring model keep the revision, so paging continues.
 - `limit` and `maxChars` may change freely between pages.
 - **The old silent 500-entity cutoff is gone** — every entity stays reachable through `offset`.
 

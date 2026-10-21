@@ -269,7 +269,7 @@ The rules behind the table:
 - A page holds at most `limit` nodes (20 by default, range `1`–`50`) within `maxChars` of compact JSON (8000 by default, range `512`–`16000`), measured on the finished document, so a page can end before `limit` is reached.
 - The chain is built once per call, and test references are searched only for the nodes a page attempts to serve.
 - When `truncated` is `true`, repeat the call with `offset` = `nextOffset` and `expectedRevision` = `revision`: the pages together serve every node once, and a `node` id on one page refers to the same chain on another.
-- `revision` fingerprints the PSI state and the normalized query — `filePath`, `line`, `depth` and `includeTests` — so a code change or another query between pages is answered with `RESULT_CHANGED` instead of a slice of a different chain; `limit` and `maxChars` may change freely between pages.
+- `revision` fingerprints the Spring model, the whole answer and the normalized query — `filePath`, `line`, `depth` and `includeTests`. An edit that changes the chain, such as a call added to a handler body, or another query between pages is answered with `RESULT_CHANGED` instead of a slice of a different chain. Indexing, cache drops and edits outside the Spring model, such as a note in a Markdown file, keep the revision, so paging continues; `limit` and `maxChars` may change freely between pages.
 - A negative `offset`, a `limit` or `maxChars` out of range, or an `offset` above 0 without `expectedRevision` is refused as `INVALID_ARGUMENT`.
 - A single node too large for the budget is answered with `RESPONSE_TOO_LARGE`, which names the `maxChars` that would fetch it.
 
