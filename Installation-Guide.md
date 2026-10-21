@@ -61,6 +61,6 @@ Or install from the web: <https://plugins.jetbrains.com/plugin/28675-spring-expl
 - **Sync failed due to build errors** — build the project first (**Build → Build Project**), then sync/load again.
 - **Older Spring Boot versions (< 2.4)** — try enabling the registry key `explyt.spring.native.old`.
 
-Still stuck? [Open an issue](https://github.com/explyt/spring-plugin/issues) or reach us on [Telegram](https://t.me/explytspring_en).
+Still stuck? [Open an issue](https://github.com/explyt/spring-plugin/issues) or reach us on [Discord](https://discord.gg/NMThzdNB9).
 
 See also: [Usage](Usage) · [Native Context Mode](Native-Context-Mode)
