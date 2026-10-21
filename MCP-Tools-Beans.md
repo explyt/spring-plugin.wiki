@@ -119,6 +119,7 @@ Returns the beans for a selected Spring Boot application, filtered by a bean typ
   - it is a bean when any registering configuration is active, inactive when all of them are inactive, and undecided otherwise;
   - a class named only in `@EnableConfigurationProperties` is a bean;
   - library configurations and `@ConfigurationProperties` classes from dependencies are not affected yet;
+- bean names follow the registration path: a scanned component has the default name (`URLService` stays `URLService`, a nested class is `outer.Inner`), an `@Import`-ed class its fully-qualified name, an `@EnableConfigurationProperties` class `<prefix>-<fully-qualified name>`; a scanned component also listed in `@EnableConfigurationProperties` is two records, as Spring registers two beans;
 - Spring Integration `@MessagingGateway` interfaces and MyBatis mapper interfaces are beans where their registrars put them (`@IntegrationComponentScan`, `@MapperScan`, the Boot auto-configurations), not wherever a component scan would reach;
 - a `@ConditionalOnBean`, `@ConditionalOnMissingBean`, `@ConditionalOnProperty` or `@ConditionalOnWebApplication` declared through a composed annotation is read the way Boot reads it — the `@AliasFor` defaults, the values set where the composed annotation is used and the values fixed on the meta-annotation — and a same-named attribute without `@AliasFor` counts only up to Spring Framework 6.
 

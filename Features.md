@@ -61,6 +61,8 @@ Walkthroughs and demos: [Usage](Usage) · [Videos](Videos).
 - Autowiring/inspections also consider **library beans** (from dependencies), not only project sources.
 - A library `@Controller`, `@Service` or other stereotype class is a bean only when the application's component scan covers its package, as in Spring; otherwise only the `@Bean` factory that registers it, such as Spring Boot's `basicErrorController`, counts. Library `@Configuration` and `@ConfigurationProperties` classes are listed as before.
 - A class outside the component scan that a project configuration registers with `@Import` or `@EnableConfigurationProperties` follows that configuration's conditions: it is a bean when any registering configuration is active. A class named only in `@EnableConfigurationProperties` is a bean too. Library configurations and `@ConfigurationProperties` from dependencies are not covered yet.
+- **Bean names follow how a bean is registered**, as in Spring: a scanned component gets the default name (a class starting with two capitals such as `URLService` keeps its name, a nested class is `outer.Inner`); a class registered by `@Import` is named by its fully-qualified class name; a class registered by `@EnableConfigurationProperties` is named `<prefix>-<fully-qualified name>`, or just the fully-qualified name without a prefix. A `@Qualifier`, the autowiring inspection and the MCP bean tools use these names.
+- A scanned component that is also listed in `@EnableConfigurationProperties` is **two beans**, as in Spring: the scanned one and `<prefix>-<fully-qualified name>`, so injecting it by type is ambiguous unless a qualifier or the injection point's name picks one. A plain `@ConfigurationProperties` class listed there stays one bean.
 
 See [Native Context Mode](Native-Context-Mode) for how this works.
 
@@ -70,6 +72,7 @@ See [Native Context Mode](Native-Context-Mode) for how this works.
 - **Property key validations** — unused properties, duplicate keys, and kebab-case convention checks.
 - **`@ConfigurationProperties` support** — navigate, complete, and validate; nullable-parameter checks; empty/duplicate/invalid prefix detection; registration verification; smarter quick-fixes.
 - **Bean autowiring checks** — no candidate found, ambiguous candidates, invalid `@Autowired` usage.
+- **Bean names in `@Lookup`, `@DependsOn`, cache annotations and `@WithUserDetails`** are checked only where Spring reads them: on a bean (or an abstract base or interface of one) and, for `@WithUserDetails`, on a Spring test class such as `@SpringBootTest`. A class Spring never registers is not reported.
 - **Proxy method usage** — warns about incorrect proxy-method use when `proxyBeanMethods = false`.
 - **Resource reference validation** — file/classpath references in annotations like `@Value`.
 - **AOP self-invocation** — alerts when AOP-advised methods are called within the same class.
