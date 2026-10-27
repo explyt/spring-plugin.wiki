@@ -335,6 +335,10 @@ Passing both a selector and a file, or neither, is refused as `INVALID_ARGUMENT`
 - `column` only applies to `INJECTION`, and is needed when one line declares several parameters — otherwise the tool answers `INJECTION_POINT_REQUIRED` with the candidate positions rather than silently picking the first.
 - A place Spring does not inject into — a plain field, a local variable — is `UNSUPPORTED_INJECTION_POINT`, which is a different statement from "no bean exists".
 
+**Type arguments count for an injection point.** A `Repository<Foo>` parameter matches a `FooRepository implements Repository<Foo>` bean, also through a supertype, and does not match a `BarRepository implements Repository<Bar>`. `LOOKUP` takes a class name, so `typeFqn` carries no type arguments and matches every bean of that class.
+
+A bean typed without its type arguments cannot be compared with them. A recorded context exports a `@Bean` type with its arguments erased, and the static model types a generic component by its class. Such a bean keeps the answer `PARTIAL` with `TYPE_ARGUMENTS_NOT_RECORDED`, unless even its class does not fit the injection point.
+
 #### The answering model
 
 **The answer is relative to a model, and says which one.** `source` (`AUTO`, `STATIC`, `NATIVE`, case-insensitive, default `AUTO`; any other value is refused as `INVALID_ARGUMENT` with the valid values) chooses it, and `model.source` names the one that answered:
@@ -358,7 +362,7 @@ Passing both a selector and a file, or neither, is refused as `INVALID_ARGUMENT`
 Three answers are easy to confuse and mean different things:
 
 - `NONE` / `NO_CANDIDATE` — **nothing matched in this model.** Not proof that no declaration exists anywhere: a bean excluded by a condition is not an active candidate (see `inactiveCount` above), and one belonging to another application is outside this set.
-- `INDETERMINATE` — **not established.** A subtype that could not be resolved, an unsupported form, an identity a native export did not preserve. The known candidates are still returned; the verdict is withheld rather than guessed.
+- `INDETERMINATE` — **not established.** A subtype that could not be resolved, an unsupported form, an identity a native export did not preserve, a type recorded without its type arguments. The known candidates are still returned; the verdict is withheld rather than guessed.
 - `CANDIDATE_SET` describes what a `List<T>` would receive in this model, and `DEFERRED` says an `ObjectProvider<T>` resolves later — neither is "ambiguous", and neither promises that a later `getObject()` succeeds.
 
 A type search returns **every** compatible bean: `@Primary` does not shorten an inventory. `@Primary`, `@Qualifier` and priority are applied for an injection point, where they are the rule Spring itself uses.
@@ -405,6 +409,7 @@ The values these pages mention most often:
 | `PROFILE_NOT_DECIDABLE` | a matching candidate has a `@Profile` the IDE cannot decide |
 | `CONDITIONS_NOT_EVALUATED` | condition evaluation is disabled in the settings; only `@Profile` exclusions are reported |
 | `ALIASES_NOT_EXPORTED` | the recorded context did not export the bean's aliases |
+| `TYPE_ARGUMENTS_NOT_RECORDED` | a matching bean's type has no type arguments to compare with the injection point's: a `@Bean` of a recorded context or a generic component |
 
 #### Injection facts
 
