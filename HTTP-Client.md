@@ -4,7 +4,7 @@ Explyt brings a built-in HTTP client to IntelliJ IDEA Community Edition. There a
 
 ## 1. Swagger UI from Spring annotations
 
-Define requests with familiar **Spring Web annotations**; the plugin generates OpenAPI and opens **Swagger UI inside the IDE**. Best for Spring Web (Java/Kotlin) methods.
+Define requests with familiar **Spring Web annotations**; the plugin generates OpenAPI and opens **Swagger UI inside the IDE**. Best for Spring Web (Java/Kotlin) methods. Swagger UI needs the IDE's embedded browser (JCEF), so it is not available in IDEs without JCEF, such as Android Studio.
 
 → [Spring Web & OpenAPI REST client](Spring-Web-&-OpenApi-rest-client)
 

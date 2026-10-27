@@ -4,6 +4,7 @@
 
 - IntelliJ IDEA **Community** Edition or **Ultimate**.
 - Plugin features target modern IntelliJ platform builds; **MCP tools require IDEA 2025.2+**.
+- The Swagger UI preview and the Spring Initializr wizard need the IDE's embedded browser (JCEF). The plugin also installs in IDEs without JCEF, such as Android Studio, without these two features.
 - Native context mode works best on **Spring Boot 2.4+**; older projects can try the registry key `explyt.spring.native.old`.
 
 > Using IntelliJ IDEA Ultimate? Disable its built-in Spring plugin if you see feature conflicts.

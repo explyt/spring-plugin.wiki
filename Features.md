@@ -138,7 +138,7 @@ From **Code → Generate** (`Alt+Insert` / `⌘N`): Spring Web Method from URL/c
 
 ## Spring Initializr
 
-Create Spring Boot projects (Java/Kotlin) directly from IDEA Community with improved templates from [start.spring.io](https://start.spring.io/), always up to date.
+Create Spring Boot projects (Java/Kotlin) directly from IDEA Community with improved templates from [start.spring.io](https://start.spring.io/), always up to date. The wizard uses the IDE's embedded browser (JCEF), so IDEs without JCEF, such as Android Studio, do not offer it.
 
 ## Docker Compose & Kubernetes
 

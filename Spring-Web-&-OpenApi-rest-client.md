@@ -17,6 +17,8 @@ Turn Spring Web–annotated methods into a runnable REST client — generate Ope
 
 You can also **edit the generated OpenAPI files** directly, with completion and validation. A custom request handler bypasses CORS in the embedded browser.
 
+> **Requires JCEF.** Swagger UI runs in the IDE's embedded browser (JCEF). In an IDE without the JCEF module, such as Android Studio, the plugin installs and works, but the Swagger UI preview is not available. There the *Explyt: Open in Swagger UI* gutters on Spring, JAX-RS and Retrofit methods and the *Open in UI* gutters on OpenAPI JSON/YAML operations are not shown. **Generate OpenApi Doc** is still available.
+
 ## Requests go where the application serves them
 
 The generated OpenAPI describes the paths and servers the running application answers on, not the literal text of the annotations:
