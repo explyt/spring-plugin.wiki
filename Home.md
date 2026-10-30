@@ -32,6 +32,6 @@ This wiki holds the detailed documentation behind the concise [README](https://g
 - **Source:** https://github.com/explyt/spring-plugin
 - **Changelog:** https://github.com/explyt/spring-plugin/blob/main/CHANGELOG.md
 - **Issues / feature requests:** https://github.com/explyt/spring-plugin/issues
-- **Discord:** [Explyt Spring community](https://discord.gg/NMThzdNB9)
+- **Discord:** [Explyt Spring community](https://discord.gg/JMQu2Tq7Kx)
 
 > Free for commercial and non-commercial use under the [Apache License 2.0](https://github.com/explyt/spring-plugin/blob/main/LICENSE.md).

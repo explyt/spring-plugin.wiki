@@ -33,7 +33,7 @@ The payoff:
 
 Build/run configuration is patched automatically for the load and reverted afterwards.
 
-The load needs a compiled project and a module JDK. A sync started while the build tool is still importing the project fails at once with *No JDK for module '<module>'* and tells you to assign a JDK in Project Structure or to wait for the import; it does not hang on an application that never starts. Other failures are listed under [Troubleshooting](Installation-Guide#troubleshooting).
+Native loading builds the project and launches the linked run configuration. If the module has no JDK and the run configuration does not specify an alternative JRE, sync reports `No JDK for module '<module>'`. Assign a JDK in Project Structure or wait for the build import to finish, then retry. See [Troubleshooting](Installation-Guide#troubleshooting).
 
 ## Native context mode vs static analysis
 
