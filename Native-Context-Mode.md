@@ -33,6 +33,8 @@ The payoff:
 
 Build/run configuration is patched automatically for the load and reverted afterwards.
 
+The load needs a compiled project and a module JDK. A sync started while the build tool is still importing the project fails at once with *No JDK for module '<module>'* and tells you to assign a JDK in Project Structure or to wait for the import; it does not hang on an application that never starts. Other failures are listed under [Troubleshooting](Installation-Guide#troubleshooting).
+
 ## Native context mode vs static analysis
 
 | | Static analysis | Native context mode |

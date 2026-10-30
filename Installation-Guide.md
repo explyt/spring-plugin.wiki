@@ -3,6 +3,7 @@
 ## System requirements
 
 - IntelliJ IDEA **Community** Edition or **Ultimate**.
+- The current release, 262.35, supports IntelliJ IDEA **2024.2 through 2026.2** (one plugin build per IDE line). It is the last release for IntelliJ IDEA 2024.2 and 2024.3; later releases support IntelliJ IDEA 2025.1 and newer.
 - Plugin features target modern IntelliJ platform builds; **MCP tools require IDEA 2025.2+**.
 - The Swagger UI preview and the Spring Initializr wizard need the IDE's embedded browser (JCEF). The plugin also installs in IDEs without JCEF, such as Android Studio, without these two features.
 - Native context mode works best on **Spring Boot 2.4+**; older projects can try the registry key `explyt.spring.native.old`.
@@ -60,6 +61,8 @@ Or install from the web: <https://plugins.jetbrains.com/plugin/28675-spring-expl
 
 - **No beans / autowiring looks incomplete** — run **Load Beans** in the **Explyt Spring** tool window to build the native model.
 - **Sync failed due to build errors** — build the project first (**Build → Build Project**), then sync/load again.
+- **Sync fails before the module has a JDK** — a sync started while the build tool is still importing the project fails at once with *No JDK for module '<module>'* and says how to recover.
+  - Assign a module SDK in **File → Project Structure → Modules**, or wait for the import to finish, then **Load Beans** again.
 - **Older Spring Boot versions (< 2.4)** — try enabling the registry key `explyt.spring.native.old`.
 
 Still stuck? [Open an issue](https://github.com/explyt/spring-plugin/issues) or reach us on [Discord](https://discord.gg/NMThzdNB9).
